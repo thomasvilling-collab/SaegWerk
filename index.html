@@ -11,19 +11,23 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <script src="solver.js" defer></script>
 <script src="app.js" defer></script>
-<script src="schnittware.js" defer></script>
 </head>
 <body>
 <header><div class="header"><span class="mark" aria-hidden="true">SW</span><strong>SägWerk</strong></div></header>
 <main>
 <div class="intro"><h1>Schnitteinteilung</h1><p>Plane den Einschnitt eines Stammes aus deinen gewünschten Holzmaßen.</p></div>
-<section class="update-panel" id="update-panel" aria-live="polite" hidden>
-<p id="update-status"></p>
-<button type="button" id="apply-update">Neue Version installieren</button>
-</section>
 <form id="plan-form">
 <section class="card">
 <h2>Stamm</h2>
+<div class="charge-import">
+<button class="secondary" id="load-charge" type="button">Schnittcharge laden</button>
+<input id="charge-file" type="file" accept=".json,application/json" hidden>
+<p class="hint" id="charge-status" role="status">JSON-Schnittcharge aus BelegWerk</p>
+<label id="charge-selection" hidden>Stamm aus der Schnittcharge
+<select id="charge-stem"></select>
+</label>
+<p class="hint" id="charge-stem-hint" role="status" hidden></p>
+</div>
 <div class="fields">
 <label>Zopfdurchmesser <span>cm</span><input id="diameter" inputmode="decimal" value="28" required></label>
 <label>Mitteldurchmesser <span>cm</span><input id="middle" inputmode="decimal" value="32" required></label>
@@ -57,9 +61,9 @@
 </section>
 <section class="card controls">
 <label>Optimierungsziel
-<select id="priority"><option value="main">Möglichst viele Hauptprodukte</option><option value="volume">Möglichst viel Schnittholz</option><option value="block">Wood-Mizer: vierseitiger Einschnitt</option></select>
+<select id="priority"><option value="main">Möglichst viele Hauptprodukte</option><option value="volume">Möglichst viel Schnittholz</option></select>
 </label>
-<p class="hint" id="priority-hint">Beide Varianten verlangen mindestens ein Hauptprodukt.</p>
+<p class="hint">Beide Varianten verlangen mindestens ein Hauptprodukt.</p>
 <button type="submit">Schnittplan berechnen</button>
 <p class="error" id="form-status" role="alert" hidden></p>
 </section>
@@ -67,14 +71,7 @@
 <section class="card results" id="result" aria-labelledby="result-title" hidden>
 <div class="result-head"><h2 id="result-title" tabindex="-1">Schnittplan</h2><span id="result-diameter"></span></div>
 <canvas id="diagram" width="720" height="720" role="img" aria-label="Schnittplan am Zopf. Die Maße und Positionen stehen unter der Grafik."></canvas>
-<label class="diagram-toggle" id="cut-number-control" hidden><input type="checkbox" id="show-cut-numbers" checked> Schnittnummern in der Grafik zeigen</label>
 <div class="legend"><span class="primary-key">Hauptprodukt</span><span class="side-key">Nebenprodukte</span></div>
-<details id="block-description" open hidden>
-<summary>Schnittbeschreibung</summary>
-<p class="hint" id="block-method"></p>
-<ol class="block-steps" id="block-steps"></ol>
-<p class="hint" id="block-finishing"></p>
-</details>
 <div class="stats">
 <div><strong id="pieces"></strong><span>Stücke</span></div>
 <div><strong id="volume"></strong><span>Schnittholz frisch</span></div>
@@ -84,40 +81,9 @@
 <h3>Stückliste</h3>
 <div class="table-wrap"><table><thead><tr><th>Produkt</th><th id="dimension-heading">Maße in mm</th><th id="cut-dimensions" hidden>Sägeschnittmaß in mm</th><th>Stück</th></tr></thead><tbody id="piece-list"></tbody></table></div>
 <details><summary>Schnittreihen und Abstände</summary><p class="hint">Abstände ab Stammmitte. Negative Werte liegen links bzw. oberhalb der Mitte. Reihen von oben nach unten.</p><ol id="row-list"></ol></details>
-<details><summary>Grundlage der Berechnung</summary><p>Gerader Stamm, runder Zopf, rechteckige Schnitte ohne Waldkante. Alle Stücke laufen über die volle Stammlänge. Die Volumenausbeute vergleicht das frische Schnittholz mit dem aus dem Mitteldurchmesser geschätzten Stammvolumen. Der Wood-Mizer-Modus plant einen mittigen Block und berücksichtigt die Schnittfuge. Die nummerierten Positionen zeigen die Mitte der Schnittfuge, bezogen auf die gezeichnete Stamm- oder Blockmitte.</p></details>
-</section>
-<section class="card" aria-labelledby="actual-heading">
-<h2 id="actual-heading">Tatsächliche Schnittware</h2>
-<p class="hint">Lade die Schnittcharge aus BelegWerk und erfasse die wirklich geschnittenen Maße.</p>
-<label>Schnittcharge laden <input id="cut-batch-file" type="file" accept=".json,application/json"></label>
-<p id="cut-batch-name"></p>
-<fieldset id="cut-stems" hidden><legend>Stämme dieses Einschnitts</legend></fieldset>
-<form id="actual-cut-form" hidden>
-<div id="actual-cut-rows"></div>
-<button type="button" class="secondary" id="add-actual-cut">Maßgruppe hinzufügen</button>
-<p id="actual-cut-volume"></p>
-<button type="submit">Schnittware bestätigen</button>
-</form>
-<section id="cut-transfer" hidden>
-<button type="button" class="secondary" id="cut-download">Ergebnis als JSON sichern</button>
-<label>WLAN-Adresse aus BelegWerk <input id="cut-lan-address" type="url" autocomplete="off" placeholder="http://192.168.…"></label>
-<button type="button" id="cut-send">Ergebnis per WLAN senden</button>
-</section>
-<p id="cut-status" role="status"></p>
+<details><summary>Grundlage der Berechnung</summary><p>Gerader Stamm, runder Zopf, rechteckige Schnitte ohne Waldkante. SägWerk optimiert waagerechte Schnittreihen im Millimeterraster. Alle Stücke laufen über die volle Stammlänge. Die Volumenausbeute vergleicht das frische Schnittholz mit dem aus dem Mitteldurchmesser geschätzten Stammvolumen. Die Grafik und Schnittpositionen zeigen die Maße beim Einschnitt.</p></details>
 </section>
 </main>
-<template id="actual-cut-template">
-<fieldset class="side">
-<legend>Maßgruppe</legend>
-<div class="fields">
-<label>Stück <input name="pieces" type="number" inputmode="numeric" min="1" max="100000" required></label>
-<label>Dicke (mm) <input name="thicknessMm" type="number" inputmode="numeric" min="1" max="10000" required></label>
-<label>Breite (mm) <input name="widthMm" type="number" inputmode="numeric" min="1" max="10000" required></label>
-<label>Länge (mm) <input name="lengthMm" type="number" inputmode="numeric" min="1" max="100000" required></label>
-</div>
-<button type="button" class="secondary" data-remove>Entfernen</button>
-</fieldset>
-</template>
 <template id="side-template">
 <fieldset class="side">
 <legend>Nebenprodukt</legend>

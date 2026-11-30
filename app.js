@@ -6,9 +6,12 @@ const form = element("plan-form");
 const number = (value, digits = 0) => value.toLocaleString("de-DE", {maximumFractionDigits: digits});
 const defaults = { fields: {}, sides: [{shape: "board", width: "70", height: "25"}] };
 const fieldIds = ["diameter", "middle", "length", "kerf", "reserve", "main-width", "main-height", "priority", "size-mode", "shrinkage"];
+const stemFieldIds = ["diameter", "middle", "length"];
 let lastPlan = null;
-let pendingWorker = null;
-let applyingUpdate = false;
+let charge = null;
+let chargeRead = 0;
+let manualStem = null;
+let activeStemName = "";
 
 function addSide(data = {})
 {
@@ -51,7 +54,12 @@ function storeState()
 {
     try
     {
-        localStorage.setItem("saegwerk.inputs.v1", JSON.stringify(readState()));
+        const state = readState();
+        if (manualStem)
+        {
+            Object.assign(state.fields, manualStem);
+        }
+        localStorage.setItem("saegwerk.inputs.v1", JSON.stringify(state));
     }
     catch
     {
@@ -66,6 +74,140 @@ function invalidate()
     lastPlan = null;
     storeState();
 }
+
+function parseCharge(text)
+{
+    let charge;
+    try
+    {
+        charge = JSON.parse(text);
+    }
+    catch
+    {
+        throw new Error("Die Datei enthält kein gültiges JSON.");
+    }
+    if (charge?.format !== "BelegWerk-Schnittcharge" || charge.version !== 1 ||
+        !Array.isArray(charge.stems) || charge.stems.length === 0 ||
+        charge.stems.some((stem) => typeof stem?.id !== "string" || !stem.id.trim()))
+    {
+        throw new Error("Erwartet wird eine BelegWerk-Schnittcharge mit mindestens einem Stamm.");
+    }
+    return charge;
+}
+
+function stemName(stem, index)
+{
+    const id = Number.isSafeInteger(stem.number) && stem.number > 0 ? "Stamm " + stem.number : "Eintrag " + (index + 1);
+    const suffix = typeof stem.species === "string" && stem.species.trim() ? " · " + stem.species.trim() : "";
+    return id + suffix;
+}
+
+function supportedMeasure(value, min, max, scale)
+{
+    if (!Number.isFinite(value) || value < min || value > max ||
+        Math.abs(value * scale - Math.round(value * scale)) > 1e-7)
+    {
+        return "";
+    }
+    return String(Math.round(value * scale) / scale).replace(".", ",");
+}
+
+function restoreManualStem()
+{
+    if (!manualStem)
+    {
+        return;
+    }
+    for (const [id, value] of Object.entries(manualStem))
+    {
+        element(id).value = value;
+    }
+    manualStem = null;
+    activeStemName = "";
+}
+
+const chargeFile = element("charge-file");
+const chargeStems = element("charge-stem");
+const chargeStatus = element("charge-status");
+const stemHint = element("charge-stem-hint");
+element("load-charge").addEventListener("click", () =>
+{
+    chargeFile.click();
+});
+chargeFile.addEventListener("change", async () =>
+{
+    const file = chargeFile.files[0];
+    chargeFile.value = "";
+    if (!file)
+    {
+        return;
+    }
+    const request = ++chargeRead;
+    try
+    {
+        if (file.size > 10 * 1024 * 1024)
+        {
+            throw new Error("Die Schnittcharge darf bis zu 10 MB groß sein.");
+        }
+        const loaded = parseCharge(await file.text());
+        if (request !== chargeRead)
+        {
+            return;
+        }
+        restoreManualStem();
+        charge = loaded;
+        chargeStems.replaceChildren(new Option("Manuelle Eingabe", ""));
+        for (const [index, stem] of charge.stems.entries())
+        {
+            const length = supportedMeasure(stem.lengthM, 0.1, 30, 1000);
+            const middle = supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10);
+            const details = [length && length + " m", middle && "MD " + middle + " cm"].filter(Boolean);
+            chargeStems.add(new Option([stemName(stem, index), ...details].join(" · "), String(index)));
+        }
+        element("charge-selection").hidden = false;
+        stemHint.hidden = true;
+        const name = typeof charge.name === "string" && charge.name.trim() ? charge.name.trim() + " · " : "";
+        chargeStatus.textContent = name + charge.stems.length +
+            (charge.stems.length === 1 ? " Stamm geladen." : " Stämme geladen.");
+        chargeStatus.classList.remove("error");
+        invalidate();
+        chargeStems.focus();
+    }
+    catch (error)
+    {
+        if (request === chargeRead)
+        {
+            chargeStatus.textContent = error.message;
+            chargeStatus.classList.add("error");
+        }
+    }
+});
+chargeStems.addEventListener("change", () =>
+{
+    if (chargeStems.value === "")
+    {
+        restoreManualStem();
+        stemHint.hidden = true;
+        invalidate();
+        return;
+    }
+    if (!manualStem)
+    {
+        manualStem = Object.fromEntries(stemFieldIds.map((id) => [id, element(id).value]));
+    }
+    const index = Number(chargeStems.value);
+    const stem = charge.stems[index];
+    activeStemName = stemName(stem, index);
+    const middle = supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10);
+    const length = supportedMeasure(stem.lengthM, 0.1, 30, 1000);
+    element("middle").value = middle;
+    element("length").value = length;
+    element("diameter").value = "";
+    const missing = ["Zopfdurchmesser", !middle && "Mitteldurchmesser", !length && "Stammlänge"].filter(Boolean);
+    stemHint.textContent = "Bitte ergänzen: " + missing.join(", ") + ".";
+    stemHint.hidden = false;
+    invalidate();
+});
 
 function measure(raw, label, min, max, scale = 1)
 {
@@ -180,135 +322,13 @@ function drawPlan(plan, options)
             }
         }
     }
-    if (plan.block && element("show-cut-numbers").checked)
-    {
-        const cutRadius = options.diameter / 2;
-        const pixelUnit = Math.min(window.devicePixelRatio || 1, 3) / scale;
-        const markers = [];
-        function chooseMarker(x, y, index)
-        {
-            const candidates = [];
-            const minimumDistance = 23 * pixelUnit;
-            for (let ring = 0; ring <= 8; ring++)
-            {
-                const distance = ring * 18 * pixelUnit;
-                for (let ray = 0; ray < 16; ray++)
-                {
-                    const angle = (ray + index * 0.381966) * 2 * Math.PI / 16;
-                    const candidate = {x: x + Math.cos(angle) * distance,
-                        y: y + Math.sin(angle) * distance};
-                    if (Math.hypot(candidate.x, candidate.y) > cutRadius - 12 * pixelUnit) continue;
-                    const clearance = markers.length ? Math.min(...markers.map((marker) =>
-                        Math.hypot(candidate.x - marker.x, candidate.y - marker.y))) : Infinity;
-                    if (clearance >= minimumDistance) return candidate;
-                    candidates.push({...candidate, clearance: clearance - distance / 100});
-                }
-            }
-            candidates.sort((a, b) => b.clearance - a.clearance);
-            return candidates[0] || {x, y};
-        }
-        for (const [index, cut] of plan.block.cutSequence.entries())
-        {
-            let x1;
-            let y1;
-            let x2;
-            let y2;
-            let labelX;
-            let labelY;
-            if (cut.axis === "y")
-            {
-                const half = Math.sqrt(Math.max(0, cutRadius * cutRadius - cut.offset * cut.offset));
-                x1 = Math.max(-half, cut.span[0]);
-                x2 = Math.min(half, cut.span[1]);
-                y1 = y2 = cut.offset;
-                labelX = x1 + 13 * pixelUnit;
-                labelY = cut.offset;
-            }
-            else if (cut.axis === "x")
-            {
-                const half = Math.sqrt(Math.max(0, cutRadius * cutRadius - cut.offset * cut.offset));
-                x1 = x2 = cut.offset;
-                y1 = Math.max(-half, cut.span[0]);
-                y2 = Math.min(half, cut.span[1]);
-                labelX = cut.offset;
-                labelY = y1 + 13 * pixelUnit;
-            }
-            else
-            {
-                const block = plan.block;
-                const [firstBoard, lastBoard] = cut.boardRange || [1, 1];
-                const top = -block.blockHeight / 2 + (firstBoard - 1) *
-                    (block.pieceHeight + options.kerf);
-                const bottom = -block.blockHeight / 2 + (lastBoard - 1) *
-                    (block.pieceHeight + options.kerf) + block.pieceHeight;
-                x1 = x2 = cut.offset;
-                y1 = top;
-                y2 = bottom;
-                labelX = cut.offset;
-                labelY = (top + bottom) / 2;
-            }
-            ctx.beginPath();
-            ctx.setLineDash([5 * pixelUnit, 3 * pixelUnit]);
-            ctx.moveTo(x1, y1);
-            ctx.lineTo(x2, y2);
-            ctx.lineWidth = 1.5 * pixelUnit;
-            ctx.strokeStyle = "#b03b2e";
-            ctx.stroke();
-            ctx.setLineDash([]);
-            markers.push({number: index + 1, ...chooseMarker(labelX, labelY, index)});
-        }
-        for (const marker of markers)
-        {
-            ctx.beginPath();
-            ctx.arc(marker.x, marker.y, 10 * pixelUnit, 0, 2 * Math.PI);
-            ctx.fillStyle = "#fffdf5";
-            ctx.fill();
-            ctx.lineWidth = 1.5 * pixelUnit;
-            ctx.strokeStyle = "#9c2f24";
-            ctx.stroke();
-            ctx.fillStyle = "#78251e";
-            ctx.font = "700 " + 10 * pixelUnit + "px system-ui";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText(String(marker.number), marker.x, marker.y);
-        }
-    }
 }
 
 function display(plan, options)
 {
     element("result").hidden = false;
-    element("cut-number-control").hidden = !plan.block;
-    const blockMethod = element("block-method");
-    const blockSteps = element("block-steps");
-    const blockFinishing = element("block-finishing");
-    element("block-description").hidden = !plan.block;
-    if (plan.block)
-    {
-        blockMethod.textContent = "Vier Flächen nacheinander bearbeiten: oben, rechts, unten, links. " +
-            "Auf Fläche 1 und 2 je höchstens eine Seitenbohle lösen, auf Fläche 3 und 4 je bis zu zwei. " +
-            "Anschließend den Hauptproduktblock in Bohlen sägen und diese um 90° gedreht auftrennen. " +
-            "Hauptproduktblock: " + plan.block.blockWidth + " × " + plan.block.blockHeight +
-            " mm. Stücke aus Seitenware: " + plan.block.sideCount + ".";
-        blockSteps.replaceChildren(...plan.block.cutSequence.map((cut) =>
-        {
-            const item = document.createElement("li");
-            const offset = cut.axis === "Bohlenbreite" ?
-                "Bohlenbreite, " + number(cut.offset, 1) + " mm ab Blockmitte" :
-                cut.axis + " = " + number(cut.offset, 1) + " mm ab Stammmitte";
-            const turn = cut.quarterTurn ? "Stamm um 90° drehen. " :
-                cut.turnBoards ? "Hauptproduktbohlen um 90° drehen. " :
-                cut.alignCore ? "Block zum Bohlensägen ausrichten. " : "";
-            const opening = cut.openingMeasures;
-            const measures = opening ? " Schnittbreite: " + number(opening.widthMm, 1) +
-                " mm · Segmenthöhe: " + number(opening.segmentHeightMm, 1) + " mm." : "";
-            item.textContent = turn + cut.face + " — " + cut.operation + " bei " + offset +
-                (cut.detail ? ". Schnittmaß: " + cut.detail : ".") + measures;
-            return item;
-        }));
-        blockFinishing.textContent = "Nachbearbeitung, nicht nummeriert: Seitenware auf die endgültigen Breiten und Stärken auftrennen.";
-    }
-    element("result-diameter").textContent = "Zopf Ø " + number(options.diameter / 10, 1) + " cm";
+    const diameter = "Zopf Ø " + number(options.diameter / 10, 1) + " cm";
+    element("result-diameter").textContent = [activeStemName, diameter].filter(Boolean).join(" · ");
     element("pieces").textContent = number(plan.count);
     element("volume").textContent = number(plan.timberVolume, 4) + " m³";
     element("yield").textContent = number(plan.yieldPercent, 1) + " %";
@@ -327,19 +347,17 @@ function display(plan, options)
             const product = options.products[piece.index];
             const label = piece.index ? (product.flexible ? "Brett" : "Nebenprodukt") + " " + piece.index : "Hauptprodukt";
             const finished = options.finishedProducts[piece.index];
-            const boardWidth = piece.boardWidth ?? piece.width;
-            const width = product.flexible ? Math.floor(boardWidth * options.remaining / 1000) : finished.width;
+            const width = product.flexible ? Math.floor(piece.width * options.remaining / 1000) : finished.width;
             const dimensions = width + " × " + finished.height;
-            const cutDimensions = (product.flexible ? boardWidth : product.width) + " × " + product.height;
+            const cutDimensions = (product.flexible ? piece.width : product.width) + " × " + product.height;
             const key = label + " " + dimensions + " " + cutDimensions;
             const group = grouped.get(key) || {label, dimensions, cutDimensions, count: 0, index: piece.index, width};
             group.count++;
             grouped.set(key, group);
-            descriptions.push(label + ", " + piece.width + " × " + piece.height + " mm ab " +
-                number(piece.x, 1) + " mm" + (plan.block ? " / y " + number(piece.y, 1) + " mm" : ""));
+            descriptions.push(label + ", " + piece.width + " × " + piece.height + " mm ab " + number(piece.x, 1) + " mm");
         }
         const item = document.createElement("li");
-        item.textContent = plan.block ? descriptions.join(" · ") : "Von " + number(row[0].y, 1) + " bis " +
+        item.textContent = "Von " + number(row[0].y, 1) + " bis " +
             number(row[0].y + row[0].height, 1) + " mm: " + descriptions.join(" · ");
         rowList.append(item);
     }
@@ -371,7 +389,7 @@ function calculate(focus)
     try
     {
         const options = settings();
-        const plan = options.priority === "block" ? solveBlockCuts(options) : solveCuts(options);
+        const plan = solveCuts(options);
         if (!plan)
         {
             throw new Error("Das Hauptprodukt passt mit diesen Maßen nicht in den nutzbaren Zopf.");
@@ -404,14 +422,13 @@ function updateShrinkageControl()
 }
 
 element("size-mode").addEventListener("input", updateShrinkageControl);
-function updatePriorityHint()
+form.addEventListener("input", (event) =>
 {
-    element("priority-hint").textContent = element("priority").value === "block" ?
-        "Wood-Mizer: vier Flächen mit drei 90°-Drehungen. Bei gleicher Anzahl Hauptprodukte entscheidet die Ausbeute der Seitenware." :
-        "Beide Varianten verlangen mindestens ein Hauptprodukt.";
-}
-element("priority").addEventListener("input", updatePriorityHint);
-form.addEventListener("input", invalidate);
+    if (event.target !== chargeFile && event.target !== chargeStems)
+    {
+        invalidate();
+    }
+});
 form.addEventListener("submit", (event) =>
 {
     event.preventDefault();
@@ -457,90 +474,10 @@ for (const side of restored.sides.slice(0, 12))
     }
 }
 updateShrinkageControl();
-updatePriorityHint();
-const cutNumberToggle = element("show-cut-numbers");
-try
-{
-    cutNumberToggle.checked = localStorage.getItem("saegwerk.showCutNumbers.v1") !== "false";
-}
-catch
-{
-    // Keep cut numbers visible if the preference cannot be stored.
-}
-cutNumberToggle.addEventListener("change", () =>
-{
-    try
-    {
-        localStorage.setItem("saegwerk.showCutNumbers.v1", String(cutNumberToggle.checked));
-    }
-    catch
-    {
-        // The preference only controls the drawing.
-    }
-    if (lastPlan)
-    {
-        drawPlan(lastPlan.plan, lastPlan.options);
-    }
-});
 form.noValidate = true;
 calculate(false);
-function showUpdate(worker)
-{
-    pendingWorker = worker;
-    element("update-panel").hidden = !worker;
-    element("update-status").textContent = worker ? "Eine neue Version ist bereit." : "";
-}
-
-element("apply-update").addEventListener("click", () =>
-{
-    if (!pendingWorker || applyingUpdate)
-    {
-        return;
-    }
-    if (!window.confirm("SägWerk jetzt aktualisieren? Bitte andere geöffnete SägWerk-Fenster vorher schließen."))
-    {
-        return;
-    }
-    applyingUpdate = true;
-    element("apply-update").disabled = true;
-    element("update-status").textContent = "Update wird übernommen …";
-    pendingWorker.postMessage({type: "ACTIVATE_UPDATE"});
-});
-
 if ("serviceWorker" in navigator && ["http:", "https:"].includes(location.protocol))
 {
-    navigator.serviceWorker.addEventListener("controllerchange", () =>
-    {
-        if (applyingUpdate)
-        {
-            window.location.reload();
-        }
-    });
-    navigator.serviceWorker.register("./service-worker.js", {scope: "./", updateViaCache: "none"}).then((registration) =>
-    {
-        if (registration.waiting && navigator.serviceWorker.controller)
-        {
-            showUpdate(registration.waiting);
-        }
-        registration.addEventListener("updatefound", () =>
-        {
-            const worker = registration.installing;
-            if (!worker)
-            {
-                return;
-            }
-            worker.addEventListener("statechange", () =>
-            {
-                if (worker.state === "installed" && navigator.serviceWorker.controller)
-                {
-                    showUpdate(worker);
-                }
-            });
-        });
-        if (navigator.onLine)
-        {
-            registration.update().catch(() => {});
-        }
-    }).catch(console.error);
+    navigator.serviceWorker.register("./service-worker.js").catch(console.error);
 }
 
