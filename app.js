@@ -1,4 +1,4 @@
-// saegwerk-release: 7
+// saegwerk-release: 8
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -543,11 +543,134 @@ function drawPlan(plan, options)
             }
         }
     }
+    if (plan.block && element("show-cut-numbers").checked)
+    {
+        const cutRadius = options.diameter / 2;
+        const pixelUnit = Math.min(window.devicePixelRatio || 1, 3) / scale;
+        const markers = [];
+        function chooseMarker(x, y, index)
+        {
+            const candidates = [];
+            const minimumDistance = 23 * pixelUnit;
+            for (let ring = 0; ring <= 8; ring++)
+            {
+                const distance = ring * 18 * pixelUnit;
+                for (let ray = 0; ray < 16; ray++)
+                {
+                    const angle = (ray + index * 0.381966) * 2 * Math.PI / 16;
+                    const candidate = {x: x + Math.cos(angle) * distance,
+                        y: y + Math.sin(angle) * distance};
+                    if (Math.hypot(candidate.x, candidate.y) > cutRadius - 12 * pixelUnit) continue;
+                    const clearance = markers.length ? Math.min(...markers.map((marker) =>
+                        Math.hypot(candidate.x - marker.x, candidate.y - marker.y))) : Infinity;
+                    if (clearance >= minimumDistance) return candidate;
+                    candidates.push({...candidate, clearance: clearance - distance / 100});
+                }
+            }
+            candidates.sort((a, b) => b.clearance - a.clearance);
+            return candidates[0] || {x, y};
+        }
+        for (const [index, cut] of plan.block.cutSequence.entries())
+        {
+            let x1;
+            let y1;
+            let x2;
+            let y2;
+            let labelX;
+            let labelY;
+            if (cut.axis === "y")
+            {
+                const half = Math.sqrt(Math.max(0, cutRadius * cutRadius - cut.offset * cut.offset));
+                x1 = Math.max(-half, cut.span[0]);
+                x2 = Math.min(half, cut.span[1]);
+                y1 = y2 = cut.offset;
+                labelX = x1 + 13 * pixelUnit;
+                labelY = cut.offset;
+            }
+            else if (cut.axis === "x")
+            {
+                const half = Math.sqrt(Math.max(0, cutRadius * cutRadius - cut.offset * cut.offset));
+                x1 = x2 = cut.offset;
+                y1 = Math.max(-half, cut.span[0]);
+                y2 = Math.min(half, cut.span[1]);
+                labelX = cut.offset;
+                labelY = y1 + 13 * pixelUnit;
+            }
+            else
+            {
+                const block = plan.block;
+                const [firstBoard, lastBoard] = cut.boardRange || [1, 1];
+                const top = -block.blockHeight / 2 + (firstBoard - 1) *
+                    (block.pieceHeight + options.kerf);
+                const bottom = -block.blockHeight / 2 + (lastBoard - 1) *
+                    (block.pieceHeight + options.kerf) + block.pieceHeight;
+                x1 = x2 = cut.offset;
+                y1 = top;
+                y2 = bottom;
+                labelX = cut.offset;
+                labelY = (top + bottom) / 2;
+            }
+            ctx.beginPath();
+            ctx.setLineDash([5 * pixelUnit, 3 * pixelUnit]);
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.lineWidth = 1.5 * pixelUnit;
+            ctx.strokeStyle = "#b03b2e";
+            ctx.stroke();
+            ctx.setLineDash([]);
+            markers.push({number: index + 1, ...chooseMarker(labelX, labelY, index)});
+        }
+        for (const marker of markers)
+        {
+            ctx.beginPath();
+            ctx.arc(marker.x, marker.y, 10 * pixelUnit, 0, 2 * Math.PI);
+            ctx.fillStyle = "#fffdf5";
+            ctx.fill();
+            ctx.lineWidth = 1.5 * pixelUnit;
+            ctx.strokeStyle = "#9c2f24";
+            ctx.stroke();
+            ctx.fillStyle = "#78251e";
+            ctx.font = "700 " + 10 * pixelUnit + "px system-ui";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(String(marker.number), marker.x, marker.y);
+        }
+    }
 }
 
 function display(plan, options)
 {
     element("result").hidden = false;
+    element("cut-number-control").hidden = !plan.block;
+    const blockMethod = element("block-method");
+    const blockSteps = element("block-steps");
+    const blockFinishing = element("block-finishing");
+    element("block-description").hidden = !plan.block;
+    if (plan.block)
+    {
+        blockMethod.textContent = "Vier Flächen nacheinander bearbeiten: oben, rechts, unten, links. " +
+            "Auf Fläche 1 und 2 je höchstens eine Seitenbohle lösen, auf Fläche 3 und 4 je bis zu zwei. " +
+            "Anschließend den Hauptproduktblock in Bohlen sägen und diese um 90° gedreht auftrennen. " +
+            "Hauptproduktblock: " + plan.block.blockWidth + " × " + plan.block.blockHeight +
+            " mm. Stücke aus Seitenware: " + plan.block.sideCount + ".";
+        blockSteps.replaceChildren(...plan.block.cutSequence.map((cut) =>
+        {
+            const item = document.createElement("li");
+            const offset = cut.axis === "Bohlenbreite" ?
+                "Bohlenbreite, " + number(cut.offset, 1) + " mm ab Blockmitte" :
+                cut.axis + " = " + number(cut.offset, 1) + " mm ab Stammmitte";
+            const turn = cut.quarterTurn ? "Stamm um 90° drehen. " :
+                cut.turnBoards ? "Hauptproduktbohlen um 90° drehen. " :
+                cut.alignCore ? "Block zum Bohlensägen ausrichten. " : "";
+            const opening = cut.openingMeasures;
+            const measures = opening ? " Schnittbreite: " + number(opening.widthMm, 1) +
+                " mm · Segmenthöhe: " + number(opening.segmentHeightMm, 1) + " mm." : "";
+            item.textContent = turn + cut.face + " — " + cut.operation + " bei " + offset +
+                (cut.detail ? ". Schnittmaß: " + cut.detail : ".") + measures;
+            return item;
+        }));
+        blockFinishing.textContent = "Nachbearbeitung, nicht nummeriert: Seitenware auf die endgültigen Breiten und Stärken auftrennen.";
+    }
     const diameter = "Zopf Ø " + number(options.diameter / 10, 1) + " cm";
     element("result-diameter").textContent = [activeStemName, diameter].filter(Boolean).join(" · ");
     element("pieces").textContent = number(plan.count);
@@ -559,8 +682,11 @@ function display(plan, options)
     element("cut-dimensions").hidden = !options.dryMode;
     const grouped = new Map();
     const rowList = element("row-list");
+    element("cut-view").closest("label").hidden = Boolean(plan.block);
     const woodMizer = element("cut-view").value === "wood-mizer";
-    element("row-reference").textContent = woodMizer
+    element("row-reference").textContent = plan.block
+        ? "Positionen ab Stammmitte. Die nummerierten Sägeschnitte stehen in der Schnittbeschreibung."
+        : woodMizer
         ? "Von oben nach unten. Die Höhen beziehen sich auf die Zopfunterkante. Waagerechte Schnitte trennen die Reihen. Stücke nebeneinander werden anschließend längs getrennt. Links und rechts gelten ab Stammmitte."
         : "Von oben nach unten. Alle Abstände gelten ab Stammmitte. Negative Werte liegen links bzw. oberhalb der Mitte.";
     rowList.replaceChildren();
@@ -575,20 +701,22 @@ function display(plan, options)
                 ? (options.chargePlan ? "Kantholz " + (piece.index + 1) : "Hauptprodukt")
                 : (product.flexible ? "Brett" : "Nebenprodukt") + " " + (piece.index - options.mainProducts + 1);
             const finished = options.finishedProducts[piece.index];
-            const width = product.flexible ? Math.floor(piece.width * options.remaining / 1000) : finished.width;
+            const boardWidth = piece.boardWidth ?? piece.width;
+            const width = product.flexible ? Math.floor(boardWidth * options.remaining / 1000) : finished.width;
             const dimensions = width + " × " + finished.height;
-            const cutDimensions = (product.flexible ? piece.width : product.width) + " × " + product.height;
+            const cutDimensions = (product.flexible ? boardWidth : product.width) + " × " + product.height;
             const key = label + " " + dimensions + " " + cutDimensions;
             const group = grouped.get(key) || {label, dimensions, cutDimensions, count: 0, index: piece.index, width};
             group.count++;
             grouped.set(key, group);
-            descriptions.push(label + ", " + piece.width + " × " + piece.height + " mm ab " + number(piece.x, 1) + " mm");
+            descriptions.push(label + ", " + piece.width + " × " + piece.height + " mm ab " + number(piece.x, 1) + " mm" + (plan.block ? " / y " + number(piece.y, 1) + " mm" : ""));
         }
         const {y, height} = row[0];
         const top = woodMizer ? options.diameter / 2 - y : y;
         const bottom = woodMizer ? top - height : y + height;
         const item = document.createElement("li");
-        item.textContent = number(top, 1) + " bis " + number(bottom, 1) + " mm Höhe · " + descriptions.join(" · ");
+        item.textContent = plan.block ? descriptions.join(" · ") :
+            number(top, 1) + " bis " + number(bottom, 1) + " mm Höhe · " + descriptions.join(" · ");
         rowList.append(item);
     }
     const body = element("piece-list");
@@ -619,7 +747,7 @@ function calculate(focus)
     try
     {
         const options = settings();
-        const plan = solveCuts(options);
+        const plan = options.priority === "block" ? solveBlockCuts(options) : solveCuts(options);
         if (!plan)
         {
             throw new Error("Das Hauptprodukt passt mit diesen Maßen nicht in den nutzbaren Zopf.");
@@ -654,7 +782,10 @@ function updateShrinkageControl()
 
 function updatePriorityHint()
 {
-    element("priority-hint").textContent = element("priority").value === "wood-mizer"
+    const priority = element("priority").value;
+    element("priority-hint").textContent = priority === "block"
+        ? "Vier Flächen mit drei 90°-Drehungen. Bei gleicher Anzahl Hauptprodukte entscheidet die Ausbeute der Seitenware."
+        : priority === "wood-mizer"
         ? "Vorrang für Hauptprodukte. Jede Schnittreihe enthält ein Brett oder gleichartige Kanthölzer für einheitliche Längsschnitte."
         : "Der Schnittplan enthält mindestens ein Hauptprodukt.";
 }
@@ -752,6 +883,30 @@ updateShrinkageControl();
 updatePriorityHint();
 element("charge-width-1").value = element("main-width").value;
 element("charge-height-1").value = element("main-height").value;
+const cutNumberToggle = element("show-cut-numbers");
+try
+{
+    cutNumberToggle.checked = localStorage.getItem("saegwerk.showCutNumbers.v1") !== "false";
+}
+catch
+{
+    // Keep cut numbers visible if the preference cannot be stored.
+}
+cutNumberToggle.addEventListener("change", () =>
+{
+    try
+    {
+        localStorage.setItem("saegwerk.showCutNumbers.v1", String(cutNumberToggle.checked));
+    }
+    catch
+    {
+        // The preference only controls the drawing.
+    }
+    if (lastPlan)
+    {
+        drawPlan(lastPlan.plan, lastPlan.options);
+    }
+});
 form.noValidate = true;
 calculate(false);
 const updateDraftKey = "saegwerk.update-draft.v1";
