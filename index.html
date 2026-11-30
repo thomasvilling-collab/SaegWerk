@@ -59,6 +59,53 @@
 <div id="sides"></div>
 <button class="secondary" id="add" type="button">Nebenprodukt hinzufügen</button>
 </section>
+<section class="card charge-planning" id="charge-planning" aria-labelledby="charge-title" hidden>
+<h2 id="charge-title">Schnittcharge planen</h2>
+<details id="charge-measurements-panel">
+<summary>Stammmaße prüfen und ergänzen</summary>
+<div class="table-wrap"><table class="charge-measure-table">
+<thead><tr><th scope="col">Stamm</th><th scope="col">Zopf (cm)</th><th scope="col">MD (cm)</th><th scope="col">Länge (m)</th></tr></thead>
+<tbody id="charge-measurements"></tbody>
+</table></div>
+</details>
+<label>Anzahl Kantholzmaße
+<select id="charge-kinds"><option value="1">Ein Maß</option><option value="2">Zwei Maße</option><option value="3">Drei Maße</option></select>
+</label>
+<fieldset class="side charge-product" id="charge-product-1">
+<legend>Kantholz 1</legend>
+<div class="fields">
+<label>Breite (mm)<input id="charge-width-1" inputmode="numeric" value="60"></label>
+<label>Stärke (mm)<input id="charge-height-1" inputmode="numeric" value="80"></label>
+<label>Sollmenge (Stück)<input id="charge-target-1" inputmode="numeric" value="10"></label>
+</div>
+</fieldset>
+<fieldset class="side charge-product" id="charge-product-2" hidden>
+<legend>Kantholz 2</legend>
+<div class="fields">
+<label>Breite (mm)<input id="charge-width-2" inputmode="numeric" value="60"></label>
+<label>Stärke (mm)<input id="charge-height-2" inputmode="numeric" value="60"></label>
+<label>Sollmenge (Stück)<input id="charge-target-2" inputmode="numeric" value="0"></label>
+</div>
+</fieldset>
+<fieldset class="side charge-product" id="charge-product-3" hidden>
+<legend>Kantholz 3</legend>
+<div class="fields">
+<label>Breite (mm)<input id="charge-width-3" inputmode="numeric" value="80"></label>
+<label>Stärke (mm)<input id="charge-height-3" inputmode="numeric" value="100"></label>
+<label>Sollmenge (Stück)<input id="charge-target-3" inputmode="numeric" value="0"></label>
+</div>
+</fieldset>
+<p class="hint">Die Planung für die Bandsäge verwendet waagerechte Schnittreihen. Für die Bretter zählen die Nebenprodukte vom Typ „Brett mit variabler Breite“.</p>
+<button type="button" id="optimize-charge">Schnittcharge optimieren</button>
+<p class="hint" id="charge-plan-status" role="status"></p>
+<div id="charge-output" hidden>
+<ul id="charge-demand-status"></ul>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Stamm</th><th scope="col">Kanthölzer</th><th scope="col">Brettervolumen</th><th scope="col">Plan</th></tr></thead>
+<tbody id="charge-results"></tbody>
+</table></div>
+</div>
+</section>
 <section class="card controls">
 <label>Optimierungsziel
 <select id="priority"><option value="main">Möglichst viele Hauptprodukte</option><option value="volume">Möglichst viel Schnittholz</option></select>

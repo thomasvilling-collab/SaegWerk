@@ -12,6 +12,10 @@ let charge = null;
 let chargeRead = 0;
 let manualStem = null;
 let activeStemName = "";
+const stemMeasureLabels = {diameter: "Zopfdurchmesser", middle: "Mitteldurchmesser", length: "Stammlänge"};
+let chargeMeasurements = [];
+let chargeFields = [];
+let chargeRun = 0;
 
 function addSide(data = {})
 {
@@ -30,6 +34,7 @@ function addSide(data = {})
         row.remove();
         element("add").disabled = false;
         invalidate();
+        invalidateCharge();
         element("add").focus();
     });
     updateLabel();
@@ -156,6 +161,7 @@ chargeFile.addEventListener("change", async () =>
         }
         restoreManualStem();
         charge = loaded;
+        loadChargeMeasurements();
         chargeStems.replaceChildren(new Option("Manuelle Eingabe", ""));
         for (const [index, stem] of charge.stems.entries())
         {
@@ -198,15 +204,211 @@ chargeStems.addEventListener("change", () =>
     const index = Number(chargeStems.value);
     const stem = charge.stems[index];
     activeStemName = stemName(stem, index);
-    const middle = supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10);
-    const length = supportedMeasure(stem.lengthM, 0.1, 30, 1000);
-    element("middle").value = middle;
-    element("length").value = length;
-    element("diameter").value = "";
-    const missing = ["Zopfdurchmesser", !middle && "Mitteldurchmesser", !length && "Stammlänge"].filter(Boolean);
-    stemHint.textContent = "Bitte ergänzen: " + missing.join(", ") + ".";
-    stemHint.hidden = false;
+    for (const id of stemFieldIds)
+    {
+        element(id).value = chargeMeasurements[index][id];
+    }
+    updateStemHint();
     invalidate();
+});
+
+function invalidateCharge()
+{
+    chargeRun++;
+    element("charge-output").hidden = true;
+    element("charge-plan-status").textContent = "";
+    element("optimize-charge").disabled = false;
+}
+
+function updateStemHint()
+{
+    if (chargeStems.value === "")
+    {
+        stemHint.hidden = true;
+        return;
+    }
+    const fields = chargeMeasurements[Number(chargeStems.value)];
+    const missing = stemFieldIds.filter((id) => !fields[id].trim()).map((id) => stemMeasureLabels[id]);
+    stemHint.hidden = missing.length === 0;
+    stemHint.textContent = missing.length ? "Fehlende Maße: " + missing.join(", ") + "." : "";
+}
+
+function loadChargeMeasurements()
+{
+    const body = element("charge-measurements");
+    body.replaceChildren();
+    chargeMeasurements = charge.stems.map((stem) => ({
+        diameter: "",
+        middle: supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10),
+        length: supportedMeasure(stem.lengthM, 0.1, 30, 1000)
+    }));
+    chargeFields = chargeMeasurements.map((measurements, index) =>
+    {
+        const row = body.insertRow();
+        const name = stemName(charge.stems[index], index);
+        row.insertCell().textContent = name;
+        return Object.fromEntries(stemFieldIds.map((id) =>
+        {
+            const input = document.createElement("input");
+            input.inputMode = "decimal";
+            input.value = measurements[id];
+            input.setAttribute("aria-label", name + " · " + stemMeasureLabels[id]);
+            input.addEventListener("input", () =>
+            {
+                measurements[id] = input.value;
+                if (chargeStems.value === String(index))
+                {
+                    element(id).value = input.value;
+                    updateStemHint();
+                    invalidate();
+                }
+            });
+            row.insertCell().append(input);
+            return [id, input];
+        }));
+    });
+    element("charge-planning").hidden = false;
+    element("charge-measurements-panel").open = true;
+    invalidateCharge();
+}
+
+function showChargePlan(data, requested, options)
+{
+    const status = element("charge-plan-status");
+    const dimensions = options[0].finishedProducts.slice(0, requested.length)
+        .map(({width, height}) => width + " × " + height + " mm");
+    status.textContent = number(data.boardVolume, 4) + " m³ frische Bretter für die gesamte Charge";
+    const counts = element("charge-demand-status");
+    counts.replaceChildren();
+    for (const [index, target] of requested.entries())
+    {
+        const actual = data.mainCounts[index];
+        const item = document.createElement("li");
+        item.textContent = dimensions[index] + " · " + number(actual) + " von " + number(target) +
+            " Stück" + (target > actual ? " · Fehlmenge " + number(target - actual) : "");
+        counts.append(item);
+    }
+
+    const body = element("charge-results");
+    body.replaceChildren();
+    for (const [index, plan] of data.plans.entries())
+    {
+        const row = body.insertRow();
+        const assignments = plan.mainCounts.flatMap((count, index) =>
+            count ? [number(count) + " × " + dimensions[index]] : []);
+        const use = assignments.join("\n") || (plan.boardVolume ? "Nur Bretter" : "Kein Zuschnitt");
+        for (const value of [stemName(charge.stems[index], index), use,
+            number(plan.boardVolume, 4) + " m³"])
+        {
+            row.insertCell().textContent = value;
+        }
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary";
+        button.textContent = "Plan";
+        button.setAttribute("aria-label", "Schnittplan für " + stemName(charge.stems[index], index));
+        button.addEventListener("click", () =>
+        {
+            chargeStems.value = String(index);
+            chargeStems.dispatchEvent(new Event("change"));
+            display(plan, options[index]);
+            element("result-title").focus();
+        });
+        row.insertCell().append(button);
+    }
+    element("charge-output").hidden = false;
+}
+
+async function optimizeCharge()
+{
+    invalidateCharge();
+    const request = chargeRun;
+    const status = element("charge-plan-status");
+    const button = element("optimize-charge");
+    button.disabled = true;
+    status.textContent = "Schnittcharge wird berechnet …";
+    try
+    {
+        const requested = [];
+        const extraProducts = [];
+        const kinds = Number(element("charge-kinds").value);
+        for (let index = 1; index <= kinds; index++)
+        {
+            const raw = element("charge-target-" + index).value.trim();
+            if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))
+            {
+                throw new Error("Kantholz " + index + ": Bitte eine ganze Sollmenge ab 0 eingeben.");
+            }
+            requested.push(Number(raw));
+            if (index > 1)
+            {
+                const width = measure(element("charge-width-" + index).value, "Breite für Kantholz " + index, 10, 1500);
+                const height = measure(element("charge-height-" + index).value, "Stärke für Kantholz " + index, 10, 1500);
+                extraProducts.push({width, height, flexible: false});
+            }
+        }
+        const options = chargeMeasurements.map((measurements, index) =>
+        {
+            try
+            {
+                return settings(measurements, extraProducts);
+            }
+            catch (error)
+            {
+                element("charge-measurements-panel").open = true;
+                throw new Error(stemName(charge.stems[index], index) + " · " + error.message);
+            }
+        });
+        const plan = solveCharge(options, requested);
+        let next;
+        let lastPause = performance.now();
+        do
+        {
+            next = plan.next();
+            if (performance.now() - lastPause >= 20)
+            {
+                await new Promise((resolve) => setTimeout(resolve, 0));
+                lastPause = performance.now();
+            }
+            if (request !== chargeRun)
+            {
+                plan.return();
+                return;
+            }
+        }
+        while (!next.done);
+        showChargePlan(next.value, requested, options);
+    }
+    catch (error)
+    {
+        status.textContent = error.message;
+    }
+    finally
+    {
+        if (request === chargeRun)
+        {
+            button.disabled = false;
+        }
+    }
+}
+
+element("optimize-charge").addEventListener("click", optimizeCharge);
+element("charge-kinds").addEventListener("change", () =>
+{
+    const count = Number(element("charge-kinds").value);
+    for (const index of [2, 3])
+    {
+        element("charge-product-" + index).hidden = index > count;
+    }
+    invalidateCharge();
+});
+element("charge-planning").addEventListener("keydown", (event) =>
+{
+    if (event.key === "Enter" && event.target.matches("input"))
+    {
+        event.preventDefault();
+        optimizeCharge();
+    }
 });
 
 function measure(raw, label, min, max, scale = 1)
@@ -224,9 +426,13 @@ function measure(raw, label, min, max, scale = 1)
     return converted;
 }
 
-function settings()
+function settings(stemFields = null, extraProducts = null)
 {
     const {fields, sides: sideInputs} = readState();
+    if (stemFields)
+    {
+        Object.assign(fields, stemFields);
+    }
     const diameter = measure(fields.diameter, "Der Zopfdurchmesser", 2, 150, 10);
     const middle = measure(fields.middle, "Der Mitteldurchmesser", 2, 150, 10);
     const length = measure(fields.length, "Die Stammlänge", 0.1, 30, 1000) / 1000;
@@ -254,8 +460,16 @@ function settings()
         height: dimension(fields["main-height"], "Die Stärke des Hauptprodukts"),
         flexible: false
     }];
+    if (extraProducts)
+    {
+        products.push(...extraProducts);
+    }
     for (const [index, product] of sideInputs.entries())
     {
+        if (extraProducts && product.shape !== "board")
+        {
+            continue;
+        }
         products.push({
             width: dimension(product.width, "Die Breite von Nebenprodukt " + (index + 1)),
             height: dimension(product.height, "Die Stärke von Nebenprodukt " + (index + 1)),
@@ -268,7 +482,8 @@ function settings()
         height: Math.ceil(product.height * 1000 / remaining)
     }));
     return {diameter, middle, length, kerf, reserve, products: cutProducts,
-        finishedProducts: products, dryMode, remaining, priority: fields.priority};
+        finishedProducts: products, dryMode, remaining, priority: fields.priority,
+        mainProducts: (extraProducts?.length ?? 0) + 1, chargePlan: extraProducts !== null};
 }
 
 function drawPlan(plan, options)
@@ -306,16 +521,17 @@ function drawPlan(plan, options)
         for (const piece of row)
         {
             const {x, y, width, height, index} = piece;
-            ctx.fillStyle = index ? "#dba967" : "#286349";
+            const secondary = index >= options.mainProducts;
+            ctx.fillStyle = secondary ? "#dba967" : "#286349";
             ctx.fillRect(x, y, width, height);
             ctx.lineWidth = 0.9 / scale;
-            ctx.strokeStyle = index ? "#65451e" : "#153e30";
+            ctx.strokeStyle = secondary ? "#65451e" : "#153e30";
             ctx.strokeRect(x, y, width, height);
             const label = width + " × " + height;
             ctx.font = "600 " + 13 / scale + "px system-ui";
             if (height * scale >= 20 && ctx.measureText(label).width < width - 8 / scale)
             {
-                ctx.fillStyle = index ? "#342514" : "#ffffff";
+                ctx.fillStyle = secondary ? "#342514" : "#ffffff";
                 ctx.textBaseline = "middle";
                 ctx.textAlign = "center";
                 ctx.fillText(label, x + width / 2, y + height / 2);
@@ -345,7 +561,10 @@ function display(plan, options)
         for (const piece of row)
         {
             const product = options.products[piece.index];
-            const label = piece.index ? (product.flexible ? "Brett" : "Nebenprodukt") + " " + piece.index : "Hauptprodukt";
+            const isMain = piece.index < options.mainProducts;
+            const label = isMain
+                ? (options.chargePlan ? "Kantholz " + (piece.index + 1) : "Hauptprodukt")
+                : (product.flexible ? "Brett" : "Nebenprodukt") + " " + (piece.index - options.mainProducts + 1);
             const finished = options.finishedProducts[piece.index];
             const width = product.flexible ? Math.floor(piece.width * options.remaining / 1000) : finished.width;
             const dimensions = width + " × " + finished.height;
@@ -415,6 +634,7 @@ element("add").addEventListener("click", () =>
 {
     addSide().focus();
     invalidate();
+    invalidateCharge();
 });
 function updateShrinkageControl()
 {
@@ -424,10 +644,34 @@ function updateShrinkageControl()
 element("size-mode").addEventListener("input", updateShrinkageControl);
 form.addEventListener("input", (event) =>
 {
-    if (event.target !== chargeFile && event.target !== chargeStems)
+    if (event.target === chargeFile || event.target === chargeStems)
     {
-        invalidate();
+        return;
     }
+    invalidateCharge();
+    const id = event.target.id;
+    if (id === "charge-width-1" || id === "charge-height-1")
+    {
+        element(id === "charge-width-1" ? "main-width" : "main-height").value = event.target.value;
+        invalidate();
+        return;
+    }
+    if (event.target.closest("#charge-planning"))
+    {
+        return;
+    }
+    if (id === "main-width" || id === "main-height")
+    {
+        element(id === "main-width" ? "charge-width-1" : "charge-height-1").value = event.target.value;
+    }
+    if (chargeStems.value !== "" && manualStem && stemFieldIds.includes(id))
+    {
+        const index = Number(chargeStems.value);
+        chargeMeasurements[index][id] = event.target.value;
+        chargeFields[index][id].value = event.target.value;
+        updateStemHint();
+    }
+    invalidate();
 });
 form.addEventListener("submit", (event) =>
 {
@@ -474,6 +718,8 @@ for (const side of restored.sides.slice(0, 12))
     }
 }
 updateShrinkageControl();
+element("charge-width-1").value = element("main-width").value;
+element("charge-height-1").value = element("main-height").value;
 form.noValidate = true;
 calculate(false);
 if ("serviceWorker" in navigator && ["http:", "https:"].includes(location.protocol))

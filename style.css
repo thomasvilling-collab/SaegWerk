@@ -39,6 +39,15 @@ button:disabled { opacity: .55; cursor: default; }
 .charge-import { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .charge-import label { margin-top: 10px; }
 .charge-import p { overflow-wrap: anywhere; }
+.charge-planning > label, .charge-planning > button, .charge-planning > .charge-product { margin-top: 12px; }
+#charge-demand-status { padding-left: 22px; }
+#charge-results td:nth-child(2) { white-space: pre-line; }
+.charge-measure-table { table-layout: fixed; }
+.charge-measure-table th:first-child { width: 31%; }
+.charge-measure-table input { margin: 0; padding-inline: 5px; }
+.charge-planning td { overflow-wrap: anywhere; }
+#charge-results th, #charge-results td { padding-inline: 3px; }
+#charge-results button { padding-inline: 7px; white-space: nowrap; }
 details { margin-top: 12px; }
 summary { cursor: pointer; font-weight: 650; color: var(--green); }
 details[open] summary { margin-bottom: 8px; }
