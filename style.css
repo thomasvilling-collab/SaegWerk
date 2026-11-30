@@ -1,3 +1,5 @@
+/* saegwerk-release: 5
+*/
 :root {
     font: 16px/1.45 system-ui, "Segoe UI", sans-serif;
     color: #203b32;
@@ -76,3 +78,5 @@ ol li + li { margin-top: 8px; }
 @media (max-width: 800px) { main { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 405px) { .side-top { grid-template-columns: 1fr; } .side-top button { justify-self: start; } }
 
+
+.app-version { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: var(--muted); font-size: .9rem; }

@@ -1,3 +1,4 @@
+// saegwerk-release: 5
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -139,6 +140,27 @@ element("load-charge").addEventListener("click", () =>
 {
     chargeFile.click();
 });
+function activateCharge(loaded, measurements = [])
+{
+    restoreManualStem();
+    charge = loaded;
+    loadChargeMeasurements(measurements);
+    chargeStems.replaceChildren(new Option("Manuelle Eingabe", ""));
+    for (const [index, stem] of charge.stems.entries())
+    {
+        const length = supportedMeasure(stem.lengthM, 0.1, 30, 1000);
+        const middle = supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10);
+        const details = [length && length + " m", middle && "MD " + middle + " cm"].filter(Boolean);
+        chargeStems.add(new Option([stemName(stem, index), ...details].join(" · "), String(index)));
+    }
+    element("charge-selection").hidden = false;
+    stemHint.hidden = true;
+    const name = typeof charge.name === "string" && charge.name.trim() ? charge.name.trim() + " · " : "";
+    chargeStatus.textContent = name + charge.stems.length +
+        (charge.stems.length === 1 ? " Stamm geladen." : " Stämme geladen.");
+    chargeStatus.classList.remove("error");
+    invalidate();
+}
 chargeFile.addEventListener("change", async () =>
 {
     const file = chargeFile.files[0];
@@ -159,24 +181,7 @@ chargeFile.addEventListener("change", async () =>
         {
             return;
         }
-        restoreManualStem();
-        charge = loaded;
-        loadChargeMeasurements();
-        chargeStems.replaceChildren(new Option("Manuelle Eingabe", ""));
-        for (const [index, stem] of charge.stems.entries())
-        {
-            const length = supportedMeasure(stem.lengthM, 0.1, 30, 1000);
-            const middle = supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10);
-            const details = [length && length + " m", middle && "MD " + middle + " cm"].filter(Boolean);
-            chargeStems.add(new Option([stemName(stem, index), ...details].join(" · "), String(index)));
-        }
-        element("charge-selection").hidden = false;
-        stemHint.hidden = true;
-        const name = typeof charge.name === "string" && charge.name.trim() ? charge.name.trim() + " · " : "";
-        chargeStatus.textContent = name + charge.stems.length +
-            (charge.stems.length === 1 ? " Stamm geladen." : " Stämme geladen.");
-        chargeStatus.classList.remove("error");
-        invalidate();
+        activateCharge(loaded);
         chargeStems.focus();
     }
     catch (error)
@@ -233,14 +238,14 @@ function updateStemHint()
     stemHint.textContent = missing.length ? "Fehlende Maße: " + missing.join(", ") + "." : "";
 }
 
-function loadChargeMeasurements()
+function loadChargeMeasurements(restored = [])
 {
     const body = element("charge-measurements");
     body.replaceChildren();
-    chargeMeasurements = charge.stems.map((stem) => ({
-        diameter: "",
-        middle: supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10),
-        length: supportedMeasure(stem.lengthM, 0.1, 30, 1000)
+    chargeMeasurements = charge.stems.map((stem, index) => ({
+        diameter: restored[index]?.diameter ?? "",
+        middle: restored[index]?.middle ?? supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10),
+        length: restored[index]?.length ?? supportedMeasure(stem.lengthM, 0.1, 30, 1000)
     }));
     chargeFields = chargeMeasurements.map((measurements, index) =>
     {
@@ -722,8 +727,194 @@ element("charge-width-1").value = element("main-width").value;
 element("charge-height-1").value = element("main-height").value;
 form.noValidate = true;
 calculate(false);
-if ("serviceWorker" in navigator && ["http:", "https:"].includes(location.protocol))
+const updateDraftKey = "saegwerk.update-draft.v1";
+
+function readUpdateDraft()
 {
-    navigator.serviceWorker.register("./service-worker.js").catch(console.error);
+    try
+    {
+        const draft = JSON.parse(sessionStorage.getItem(updateDraftKey));
+        sessionStorage.removeItem(updateDraftKey);
+        if (!draft)
+        {
+            return;
+        }
+        for (const [id, value] of Object.entries(draft.fields))
+        {
+            element(id).value = value;
+        }
+        element("charge-kinds").dispatchEvent(new Event("change"));
+        if (draft.charge)
+        {
+            activateCharge(draft.charge, draft.measurements);
+            chargeStems.value = draft.stem;
+            chargeStems.dispatchEvent(new Event("change"));
+        }
+    }
+    catch
+    {
+        // Local planning remains available with the saved defaults.
+    }
 }
 
+function saveUpdateDraft()
+{
+    storeState();
+    const fields = [...element("charge-planning").querySelectorAll("input[id], select[id]")];
+    sessionStorage.setItem(updateDraftKey, JSON.stringify({
+        fields: Object.fromEntries(fields.map(({id, value}) => [id, value])),
+        charge,
+        measurements: chargeMeasurements,
+        stem: chargeStems.value
+    }));
+}
+
+function workerMessage(worker, message)
+{
+    return new Promise((resolve, reject) =>
+    {
+        const channel = new MessageChannel();
+        const timer = setTimeout(() =>
+        {
+            channel.port1.close();
+            reject(new Error("Das Update meldet keine SägWerk-Version."));
+        }, 2000);
+        channel.port1.onmessage = (event) =>
+        {
+            clearTimeout(timer);
+            channel.port1.close();
+            resolve(event.data);
+        };
+        worker.postMessage(message, [channel.port2]);
+    });
+}
+
+function installed(worker)
+{
+    return new Promise((resolve, reject) =>
+    {
+        const timer = setTimeout(() => finish(new Error("Zeitlimit beim Laden des Updates erreicht.")), 30000);
+        function finish(error)
+        {
+            clearTimeout(timer);
+            worker.removeEventListener("statechange", check);
+            if (error)
+            {
+                reject(error);
+            }
+            else
+            {
+                resolve();
+            }
+        }
+        function check()
+        {
+            if (["installed", "activating", "activated"].includes(worker.state))
+            {
+                finish();
+            }
+            else if (worker.state === "redundant")
+            {
+                finish(new Error("Der Server liefert noch keine vollständige neue Version. SägWerk bleibt beim aktuellen Stand."));
+            }
+        }
+        worker.addEventListener("statechange", check);
+        check();
+    });
+}
+
+function initUpdates()
+{
+    if (!("serviceWorker" in navigator) || !["http:", "https:"].includes(location.protocol))
+    {
+        return;
+    }
+
+    const browserWorker = navigator.serviceWorker;
+    let applyUpdate = false;
+    browserWorker.addEventListener("controllerchange", () =>
+    {
+        if (applyUpdate)
+        {
+            location.reload();
+        }
+    });
+    const registration = browserWorker.register("./service-worker.js", {updateViaCache: "none"});
+    registration.catch(console.error);
+    const button = element("check-update");
+    const status = element("update-status");
+    const current = Number(document.querySelector('meta[name="saegwerk-release"]').content);
+    button.hidden = false;
+    button.addEventListener("click", async () =>
+    {
+        button.disabled = true;
+        status.textContent = "Suche nach einer neuen Version …";
+        try
+        {
+            const reg = await registration;
+            const address = new URL("index.html", reg.scope);
+            address.searchParams.set("update-check", Date.now());
+            const response = await fetch(address, {cache: "no-store"});
+            if (!response.ok)
+            {
+                throw new Error("Der veröffentlichte Stand ist gerade nicht erreichbar.");
+            }
+            const html = new DOMParser().parseFromString(await response.text(), "text/html");
+            const latest = Number(html.querySelector('meta[name="saegwerk-release"]')?.content);
+            if (!Number.isSafeInteger(latest) || latest < current)
+            {
+                throw new Error("Der Server liefert einen älteren Stand. Die aktuelle Version bleibt geöffnet.");
+            }
+            if (latest === current)
+            {
+                status.textContent = "Version " + current + " ist aktuell.";
+                return;
+            }
+            if (!reg.installing)
+            {
+                await reg.update();
+            }
+            if (reg.installing)
+            {
+                await installed(reg.installing);
+            }
+            const candidate = reg.waiting || reg.active;
+            if (!candidate || await workerMessage(candidate, {type: "SÄGWERK_VERSION"}) !== latest)
+            {
+                throw new Error("Die neue Version ist noch nicht vollständig verfügbar. Bitte später erneut versuchen.");
+            }
+            try
+            {
+                saveUpdateDraft();
+            }
+            catch
+            {
+                if (charge)
+                {
+                    throw new Error("Die geladene Charge passt nicht in den Zwischenspeicher. Bitte speichere deine Maße vor einem Neustart.");
+                }
+            }
+            status.textContent = "Version " + latest + " wird geöffnet …";
+            applyUpdate = true;
+            if (candidate === browserWorker.controller)
+            {
+                location.reload();
+                return;
+            }
+            candidate.postMessage({type: "SÄGWERK_ACTIVATE", release: latest});
+            await new Promise((resolve) => setTimeout(resolve, 5000));
+            applyUpdate = false;
+            status.textContent = "Die neue Version ist geladen. Öffne SägWerk erneut, um sie zu starten.";
+        }
+        catch (error)
+        {
+            status.textContent = error instanceof TypeError ? "Update derzeit nicht erreichbar." : error.message;
+        }
+        finally
+        {
+            button.disabled = false;
+        }
+    });
+}
+readUpdateDraft();
+initUpdates();
