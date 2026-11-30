@@ -1,4 +1,4 @@
-// saegwerk-release: 5
+// saegwerk-release: 6
 "use strict";
 
 function solveCuts({diameter, middle, length, kerf, reserve, products, priority})

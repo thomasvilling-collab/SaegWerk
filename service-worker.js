@@ -1,6 +1,6 @@
 "use strict";
 
-const release = 5;
+const release = 6;
 const cacheName = "saegwerk-offline-v" + release;
 const assets = ["index.html", "style.css", "solver.js", "app.js", "manifest.webmanifest",
     "icon-180.png", "icon-192.png", "icon-512.png"];
@@ -37,11 +37,13 @@ self.addEventListener("install", (event) =>
             }
             return [url, response];
         }));
+        const upgradingFromV4 = await caches.has("saegwerk-offline-v4") &&
+            !(await caches.has("saegwerk-offline-v5"));
         const cache = await caches.open(cacheName);
         await Promise.all(files.map(([url, response]) => cache.put(url, response)));
-        // Version 4 has no update controls. Promote the first version with an update button
+        // Version 4 has no update controls. Promote a version with an update button
         // once its full offline set is ready, so a regular reload is enough to reach it.
-        if (release === 5 && await caches.has("saegwerk-offline-v4"))
+        if (upgradingFromV4)
         {
             await self.skipWaiting();
         }

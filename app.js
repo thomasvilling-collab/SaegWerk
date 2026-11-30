@@ -1,4 +1,4 @@
-// saegwerk-release: 5
+// saegwerk-release: 6
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -6,7 +6,7 @@ const sides = element("sides");
 const form = element("plan-form");
 const number = (value, digits = 0) => value.toLocaleString("de-DE", {maximumFractionDigits: digits});
 const defaults = { fields: {}, sides: [{shape: "board", width: "70", height: "25"}] };
-const fieldIds = ["diameter", "middle", "length", "kerf", "reserve", "main-width", "main-height", "priority", "size-mode", "shrinkage"];
+const fieldIds = ["diameter", "middle", "length", "kerf", "reserve", "main-width", "main-height", "priority", "size-mode", "shrinkage", "cut-view"];
 const stemFieldIds = ["diameter", "middle", "length"];
 let lastPlan = null;
 let charge = null;
@@ -559,6 +559,10 @@ function display(plan, options)
     element("cut-dimensions").hidden = !options.dryMode;
     const grouped = new Map();
     const rowList = element("row-list");
+    const woodMizer = element("cut-view").value === "wood-mizer";
+    element("row-reference").textContent = woodMizer
+        ? "Von oben nach unten. Die Höhen beziehen sich auf die Zopfunterkante. Waagerechte Schnitte trennen die Reihen. Stücke nebeneinander werden anschließend längs getrennt. Links und rechts gelten ab Stammmitte."
+        : "Von oben nach unten. Alle Abstände gelten ab Stammmitte. Negative Werte liegen links bzw. oberhalb der Mitte.";
     rowList.replaceChildren();
     for (const row of plan.rows)
     {
@@ -580,9 +584,11 @@ function display(plan, options)
             grouped.set(key, group);
             descriptions.push(label + ", " + piece.width + " × " + piece.height + " mm ab " + number(piece.x, 1) + " mm");
         }
+        const {y, height} = row[0];
+        const top = woodMizer ? options.diameter / 2 - y : y;
+        const bottom = woodMizer ? top - height : y + height;
         const item = document.createElement("li");
-        item.textContent = "Von " + number(row[0].y, 1) + " bis " +
-            number(row[0].y + row[0].height, 1) + " mm: " + descriptions.join(" · ");
+        item.textContent = number(top, 1) + " bis " + number(bottom, 1) + " mm Höhe · " + descriptions.join(" · ");
         rowList.append(item);
     }
     const body = element("piece-list");
@@ -647,6 +653,14 @@ function updateShrinkageControl()
 }
 
 element("size-mode").addEventListener("input", updateShrinkageControl);
+element("cut-view").addEventListener("change", () =>
+{
+    storeState();
+    if (lastPlan)
+    {
+        display(lastPlan.plan, lastPlan.options);
+    }
+});
 form.addEventListener("input", (event) =>
 {
     if (event.target === chargeFile || event.target === chargeStems)
@@ -714,6 +728,10 @@ for (const id of fieldIds)
     {
         element(id).value = restored.fields[id];
     }
+}
+if (!element("cut-view").value)
+{
+    element("cut-view").value = "wood-mizer";
 }
 for (const side of restored.sides.slice(0, 12))
 {

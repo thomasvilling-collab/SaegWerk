@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#173f34">
-<meta name="saegwerk-release" content="5">
+<meta name="saegwerk-release" content="6">
 <title>SägWerk – Schnittplanung</title>
-<link rel="stylesheet" href="style.css?v=5">
-<link rel="manifest" href="manifest.webmanifest?v=5">
-<link rel="icon" href="icon-192.png?v=5">
-<link rel="apple-touch-icon" href="icon-180.png?v=5">
-<script src="solver.js?v=5" defer></script>
-<script src="app.js?v=5" defer></script>
+<link rel="stylesheet" href="style.css?v=6">
+<link rel="manifest" href="manifest.webmanifest?v=6">
+<link rel="icon" href="icon-192.png?v=6">
+<link rel="apple-touch-icon" href="icon-180.png?v=6">
+<script src="solver.js?v=6" defer></script>
+<script src="app.js?v=6" defer></script>
 </head>
 <body>
 <header><div class="header"><span class="mark" aria-hidden="true">SW</span><strong>SägWerk</strong></div></header>
@@ -128,11 +128,16 @@
 <p class="hint" id="log-volume"></p>
 <h3>Stückliste</h3>
 <div class="table-wrap"><table><thead><tr><th>Produkt</th><th id="dimension-heading">Maße in mm</th><th id="cut-dimensions" hidden>Sägeschnittmaß in mm</th><th>Stück</th></tr></thead><tbody id="piece-list"></tbody></table></div>
-<details><summary>Schnittreihen und Abstände</summary><p class="hint">Abstände ab Stammmitte. Negative Werte liegen links bzw. oberhalb der Mitte. Reihen von oben nach unten.</p><ol id="row-list"></ol></details>
+<details open><summary>Schnittreihen und Abstände</summary>
+<label>Planansicht
+<select id="cut-view"><option value="wood-mizer">Wood-Mizer – Schnittfolge</option><option value="center">Maße ab Stammmitte</option></select>
+</label>
+<p class="hint" id="row-reference"></p><ol id="row-list"></ol>
+</details>
 <details><summary>Grundlage der Berechnung</summary><p>Gerader Stamm, runder Zopf, rechteckige Schnitte ohne Waldkante. SägWerk optimiert waagerechte Schnittreihen im Millimeterraster. Alle Stücke laufen über die volle Stammlänge. Die Volumenausbeute vergleicht das frische Schnittholz mit dem aus dem Mitteldurchmesser geschätzten Stammvolumen. Die Grafik und Schnittpositionen zeigen die Maße beim Einschnitt.</p></details>
 </section>
 <footer class="app-version">
-<span id="app-version">Version 5</span>
+<span id="app-version">Version 6</span>
 <button class="secondary" type="button" id="check-update" hidden>Update anfordern</button>
 <span id="update-status" role="status"></span>
 </footer>
