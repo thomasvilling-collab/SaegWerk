@@ -1,8 +1,9 @@
-// saegwerk-release: 6
+// saegwerk-release: 7
 "use strict";
 
 function solveCuts({diameter, middle, length, kerf, reserve, products, priority})
 {
+    const woodMizer = priority === "wood-mizer";
     const usable = diameter - 2 * reserve;
     const radius = usable / 2;
     const variants = products.flatMap((product, index) =>
@@ -29,12 +30,51 @@ function solveCuts({diameter, middle, length, kerf, reserve, products, priority}
         {
             return true;
         }
-        if (priority === "main" && a.mainCount !== b.mainCount)
+        if ((woodMizer || priority === "main") && a.mainCount !== b.mainCount)
         {
             return a.mainCount > b.mainCount;
         }
         return a.area > b.area || (a.area === b.area && (a.mainCount > b.mainCount ||
             (a.mainCount === b.mainCount && a.count < b.count)));
+    }
+
+    // Keep each bandsaw row uniform so its fixed pieces can be ripped to one width.
+    function uniformRowOptions(height, items)
+    {
+        const without = [empty];
+        const withMain = [null];
+        const fixed = items.filter((item) => !item.flexible);
+        const board = items.filter((item) => item.flexible).sort((a, b) => a.width - b.width)[0];
+        const stacks = fixed.map(() => empty);
+        for (let width = 1; width <= usable + kerf; width++)
+        {
+            without[width] = empty;
+            withMain[width] = null;
+            if (board && width >= board.width + kerf)
+            {
+                const boardWidth = width - kerf;
+                without[width] = {area: boardWidth * height, count: 1, mainCount: 0, used: width,
+                    piece: {width: boardWidth, height, index: board.index}, previous: empty};
+            }
+            for (const [index, item] of fixed.entries())
+            {
+                const step = item.width + kerf;
+                let row = stacks[index];
+                if (width === (row.count + 1) * step)
+                {
+                    const count = row.count + 1;
+                    row = {area: count * item.width * height, count, mainCount: item.index === 0 ? count : 0,
+                        used: width, piece: {width: item.width, height, index: item.index}, previous: row};
+                    stacks[index] = row;
+                }
+                const target = row.mainCount ? withMain : without;
+                if (row.count && better(row, target[width]))
+                {
+                    target[width] = row;
+                }
+            }
+        }
+        return {without, withMain};
     }
 
     // For each available row width, find the best packing with and without main products.
@@ -124,7 +164,7 @@ function solveCuts({diameter, middle, length, kerf, reserve, products, priority}
     }
 
     const groups = Array.from(rowsByHeight, ([height, items]) => ({
-        height, ...rowOptions(height, items)
+        height, ...(woodMizer ? uniformRowOptions(height, items) : rowOptions(height, items))
     }));
     const without = [empty];
     const withMain = [null];

@@ -1,4 +1,4 @@
-// saegwerk-release: 6
+// saegwerk-release: 7
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -652,7 +652,15 @@ function updateShrinkageControl()
     element("shrinkage").disabled = element("size-mode").value !== "dry";
 }
 
+function updatePriorityHint()
+{
+    element("priority-hint").textContent = element("priority").value === "wood-mizer"
+        ? "Vorrang für Hauptprodukte. Jede Schnittreihe enthält ein Brett oder gleichartige Kanthölzer für einheitliche Längsschnitte."
+        : "Der Schnittplan enthält mindestens ein Hauptprodukt.";
+}
+
 element("size-mode").addEventListener("input", updateShrinkageControl);
+element("priority").addEventListener("input", updatePriorityHint);
 element("cut-view").addEventListener("change", () =>
 {
     storeState();
@@ -741,6 +749,7 @@ for (const side of restored.sides.slice(0, 12))
     }
 }
 updateShrinkageControl();
+updatePriorityHint();
 element("charge-width-1").value = element("main-width").value;
 element("charge-height-1").value = element("main-height").value;
 form.noValidate = true;
