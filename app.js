@@ -1,4 +1,4 @@
-// saegwerk-release: 11
+// saegwerk-release: 12
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -241,10 +241,11 @@ function changedTopDiameters(stemIds)
         const label = "Der Zopfdurchmesser für " + stemName(stem, index);
         const diameter = measure(raw, label, 2, 150, 10) / 10;
         const editedMiddle = Number(chargeMeasurements[index].middle.trim().replace(",", "."));
-        const middle = Math.max(editedMiddle || 0, stem.diameterUnderBarkCm || 0);
-        if (diameter + 1e-8 < middle)
+        const middle = Math.min(editedMiddle > 0 ? editedMiddle : Infinity,
+            Number.isFinite(stem.diameterUnderBarkCm) ? stem.diameterUnderBarkCm : Infinity);
+        if (diameter > middle + 1e-8)
         {
-            throw new Error(label + " darf den Mittendurchmesser ohne Rinde nicht unterschreiten.");
+            throw new Error(label + " darf den Mittendurchmesser ohne Rinde nicht überschreiten.");
         }
         return diameter !== stem.topDiameterCm ? [[stem.id, diameter]] : [];
     });
@@ -480,9 +481,9 @@ function settings(stemFields = null, extraProducts = null)
     }
     const shrinkage = dryMode ? measure(fields.shrinkage, "Der Trocknungsschwund", 0, 30, 10) : 0;
     const remaining = 1000 - shrinkage;
-    if (diameter < middle)
+    if (diameter > middle)
     {
-        throw new Error("Der Zopfdurchmesser darf den Mittendurchmesser ohne Rinde nicht unterschreiten.");
+        throw new Error("Der Zopfdurchmesser darf den Mittendurchmesser ohne Rinde nicht überschreiten.");
     }
     if (diameter - 2 * reserve < 10)
     {
