@@ -1,4 +1,4 @@
-// saegwerk-release: 9
+// saegwerk-release: 10
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -144,13 +144,16 @@ function activateCharge(loaded, measurements = [])
 {
     restoreManualStem();
     charge = loaded;
+    document.dispatchEvent(new CustomEvent("saegwerk:charge-loaded", {detail: charge}));
     loadChargeMeasurements(measurements);
     chargeStems.replaceChildren(new Option("Manuelle Eingabe", ""));
     for (const [index, stem] of charge.stems.entries())
     {
         const length = supportedMeasure(stem.lengthM, 0.1, 30, 1000);
+        const diameter = supportedMeasure(stem.topDiameterCm, 2, 150, 10);
         const middle = supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10);
-        const details = [length && length + " m", middle && "MD " + middle + " cm"].filter(Boolean);
+        const details = [length && length + " m", diameter && "ZD " + diameter + " cm",
+            middle && "MD " + middle + " cm"].filter(Boolean);
         chargeStems.add(new Option([stemName(stem, index), ...details].join(" · "), String(index)));
     }
     element("charge-selection").hidden = false;
@@ -225,6 +228,23 @@ function invalidateCharge()
     element("optimize-charge").disabled = false;
 }
 
+function changedTopDiameters(stemIds)
+{
+    const selected = new Set(stemIds);
+    const changed = charge.stems.flatMap((stem, index) =>
+    {
+        const raw = chargeMeasurements[index].diameter.trim();
+        if (!selected.has(stem.id) || !raw)
+        {
+            return [];
+        }
+        const label = "Der Zopfdurchmesser für " + stemName(stem, index);
+        const diameter = measure(raw, label, 2, 150, 10) / 10;
+        return diameter !== stem.topDiameterCm ? [[stem.id, diameter]] : [];
+    });
+    return Object.fromEntries(changed);
+}
+
 function updateStemHint()
 {
     if (chargeStems.value === "")
@@ -243,7 +263,7 @@ function loadChargeMeasurements(restored = [])
     const body = element("charge-measurements");
     body.replaceChildren();
     chargeMeasurements = charge.stems.map((stem, index) => ({
-        diameter: restored[index]?.diameter ?? "",
+        diameter: restored[index]?.diameter ?? supportedMeasure(stem.topDiameterCm, 2, 150, 10),
         middle: restored[index]?.middle ?? supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10),
         length: restored[index]?.length ?? supportedMeasure(stem.lengthM, 0.1, 30, 1000)
     }));
@@ -261,6 +281,10 @@ function loadChargeMeasurements(restored = [])
             input.addEventListener("input", () =>
             {
                 measurements[id] = input.value;
+                if (id === "diameter")
+                {
+                    document.dispatchEvent(new Event("saegwerk:top-diameter-changed"));
+                }
                 if (chargeStems.value === String(index))
                 {
                     element(id).value = input.value;
@@ -825,6 +849,10 @@ form.addEventListener("input", (event) =>
         const index = Number(chargeStems.value);
         chargeMeasurements[index][id] = event.target.value;
         chargeFields[index][id].value = event.target.value;
+        if (id === "diameter")
+        {
+            document.dispatchEvent(new Event("saegwerk:top-diameter-changed"));
+        }
         updateStemHint();
     }
     invalidate();

@@ -1,3 +1,4 @@
+// saegwerk-release: 10
 "use strict";
 
 (() => {
@@ -27,59 +28,69 @@
         rows.append(row);
         changed();
     }
-    get("cut-batch-file").onchange = async event => {
-        const file = event.target.files[0];
-        if (!file)
+    document.addEventListener("saegwerk:charge-loaded", ({detail}) =>
+    {
+        batch = typeof detail.id === "string" && detail.id.trim() ? detail : null;
+        get("actual-cut-section").hidden = !batch;
+        stems.replaceChildren(stems.querySelector("legend"));
+        rows.replaceChildren();
+        stems.hidden = !batch;
+        form.hidden = !batch;
+        changed();
+        if (!batch)
+        {
             return;
-        try
-        {
-            if (file.size > 2 * 1024 * 1024)
-                throw new Error("Die Schnittchargendatei ist zu groß.");
-            const value = JSON.parse(await file.text());
-            if (value.format !== "BelegWerk-Schnittcharge" || value.version !== 1 ||
-                typeof value.id !== "string" || !Array.isArray(value.stems) || !value.stems.length ||
-                value.stems.some(stem => typeof stem.id !== "string" || typeof stem.label !== "string"))
-                throw new Error("Die Datei ist keine gültige BelegWerk-Schnittcharge.");
-            batch = value;
-            get("cut-batch-name").textContent = value.name;
-            stems.querySelectorAll("label").forEach(label => label.remove());
-            for (const stem of value.stems)
-            {
-                const label = document.createElement("label");
-                const check = document.createElement("input");
-                check.type = "checkbox";
-                check.value = stem.id;
-                label.append(check, document.createTextNode(stem.label));
-                stems.append(label);
-            }
-            stems.hidden = false;
-            form.hidden = false;
-            rows.replaceChildren();
-            addRow();
-            status.textContent = "Wähle die tatsächlich eingeschnittenen Stämme.";
         }
-        catch (error)
+        for (const [index, stem] of batch.stems.entries())
         {
-            status.textContent = error.message;
+            const label = document.createElement("label");
+            const check = document.createElement("input");
+            check.type = "checkbox";
+            check.value = stem.id;
+            const name = typeof stem.label === "string" && stem.label.trim()
+                ? stem.label : "Stamm " + (stem.number || index + 1);
+            label.append(check, document.createTextNode(name));
+            stems.append(label);
         }
-        event.target.value = "";
-    };
+        addRow();
+        status.textContent = "Wähle die tatsächlich eingeschnittenen Stämme.";
+    });
     get("add-actual-cut").onclick = addRow;
     form.oninput = stems.onchange = changed;
+    document.addEventListener("saegwerk:top-diameter-changed", () =>
+    {
+        if (report)
+        {
+            changed();
+            status.textContent = "Zopfdurchmesser geändert. Bitte bestätige die Schnittware erneut.";
+        }
+    });
     form.onsubmit = event => {
         event.preventDefault();
         const stemIds = Array.from(stems.querySelectorAll("input:checked"), input => input.value);
         const products = readRows();
-        if (!stemIds.length || !products.length)
+        if (!batch || !stemIds.length || !products.length)
         {
             status.textContent = "Wähle Stämme und erfasse mindestens eine tatsächliche Maßgruppe.";
             return;
         }
         if (!report)
         {
+            let topDiameters;
+            try
+            {
+                topDiameters = changedTopDiameters(stemIds);
+            }
+            catch (error)
+            {
+                status.textContent = error.message;
+                return;
+            }
             const bytes = crypto.getRandomValues(new Uint8Array(16));
             const id = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
             report = {format: "SägWerk-Schnittware", version: 1, id, batchId: batch.id, stemIds, products};
+            if (Object.keys(topDiameters).length)
+                report.topDiametersCm = topDiameters;
         }
         get("cut-transfer").hidden = false;
         status.textContent = "Ist-Ergebnis bestätigt. Du kannst es sichern oder an BelegWerk senden.";
