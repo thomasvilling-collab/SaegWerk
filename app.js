@@ -1,4 +1,4 @@
-// saegwerk-release: 10
+// saegwerk-release: 11
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -240,6 +240,12 @@ function changedTopDiameters(stemIds)
         }
         const label = "Der Zopfdurchmesser für " + stemName(stem, index);
         const diameter = measure(raw, label, 2, 150, 10) / 10;
+        const editedMiddle = Number(chargeMeasurements[index].middle.trim().replace(",", "."));
+        const middle = Math.max(editedMiddle || 0, stem.diameterUnderBarkCm || 0);
+        if (diameter + 1e-8 < middle)
+        {
+            throw new Error(label + " darf den Mittendurchmesser ohne Rinde nicht unterschreiten.");
+        }
         return diameter !== stem.topDiameterCm ? [[stem.id, diameter]] : [];
     });
     return Object.fromEntries(changed);
@@ -474,9 +480,9 @@ function settings(stemFields = null, extraProducts = null)
     }
     const shrinkage = dryMode ? measure(fields.shrinkage, "Der Trocknungsschwund", 0, 30, 10) : 0;
     const remaining = 1000 - shrinkage;
-    if (middle < diameter)
+    if (diameter < middle)
     {
-        throw new Error("Der Mitteldurchmesser muss mindestens so groß wie der Zopfdurchmesser sein.");
+        throw new Error("Der Zopfdurchmesser darf den Mittendurchmesser ohne Rinde nicht unterschreiten.");
     }
     if (diameter - 2 * reserve < 10)
     {
@@ -961,6 +967,7 @@ function readUpdateDraft()
             activateCharge(draft.charge, draft.measurements);
             chargeStems.value = draft.stem;
             chargeStems.dispatchEvent(new Event("change"));
+            actualCutDraft.restore(draft.actualCut);
         }
     }
     catch
@@ -977,7 +984,8 @@ function saveUpdateDraft()
         fields: Object.fromEntries(fields.map(({id, value}) => [id, value])),
         charge,
         measurements: chargeMeasurements,
-        stem: chargeStems.value
+        stem: chargeStems.value,
+        actualCut: actualCutDraft.read()
     }));
 }
 

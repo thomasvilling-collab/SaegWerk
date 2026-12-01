@@ -1,7 +1,7 @@
-// saegwerk-release: 10
+// saegwerk-release: 11
 "use strict";
 
-(() => {
+const actualCutDraft = (() => {
     const get = id => document.getElementById(id);
     const form = get("actual-cut-form");
     const rows = get("actual-cut-rows");
@@ -21,12 +21,22 @@
             total + row.pieces * row.thicknessMm * row.widthMm * row.lengthMm / 1e9, 0);
         get("actual-cut-volume").textContent = `Ist-Volumen: ${volume.toLocaleString("de-DE", {maximumFractionDigits: 4})} m³`;
     }
-    function addRow()
+    function addRow(values)
     {
         const row = get("actual-cut-template").content.firstElementChild.cloneNode(true);
+        if (values)
+        {
+            for (const field of fields)
+            {
+                row.querySelector(`[name="${field}"]`).value = values[field];
+            }
+        }
         row.querySelector("[data-remove]").onclick = () => { row.remove(); changed(); };
         rows.append(row);
-        changed();
+        if (!values)
+        {
+            changed();
+        }
     }
     document.addEventListener("saegwerk:charge-loaded", ({detail}) =>
     {
@@ -55,7 +65,7 @@
         addRow();
         status.textContent = "Wähle die tatsächlich eingeschnittenen Stämme.";
     });
-    get("add-actual-cut").onclick = addRow;
+    get("add-actual-cut").onclick = () => addRow();
     form.oninput = stems.onchange = changed;
     document.addEventListener("saegwerk:top-diameter-changed", () =>
     {
@@ -136,6 +146,47 @@
         catch (error)
         {
             status.textContent = error.message;
+        }
+    };
+
+    return {
+        read()
+        {
+            if (!batch)
+            {
+                return null;
+            }
+            return {
+                batchId: batch.id,
+                selected: Array.from(stems.querySelectorAll("input:checked"), input => input.value),
+                rows: Array.from(rows.children, row => Object.fromEntries(
+                    fields.map(field => [field, row.querySelector(`[name="${field}"]`).value]))),
+                lanAddress: get("cut-lan-address").value,
+                status: status.textContent,
+                report
+            };
+        },
+        restore(draft)
+        {
+            if (!batch || draft?.batchId !== batch.id)
+            {
+                return;
+            }
+            rows.replaceChildren();
+            for (const values of draft.rows)
+            {
+                addRow(values);
+            }
+            changed();
+            const selected = new Set(draft.selected);
+            for (const input of stems.querySelectorAll("input"))
+            {
+                input.checked = selected.has(input.value);
+            }
+            status.textContent = draft.status;
+            get("cut-lan-address").value = draft.lanAddress;
+            report = draft.report;
+            get("cut-transfer").hidden = !report;
         }
     };
 })();
