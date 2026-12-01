@@ -1,4 +1,4 @@
-// saegwerk-release: 8
+// saegwerk-release: 9
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -785,8 +785,6 @@ function updatePriorityHint()
     const priority = element("priority").value;
     element("priority-hint").textContent = priority === "block"
         ? "Vier Flächen mit drei 90°-Drehungen. Bei gleicher Anzahl Hauptprodukte entscheidet die Ausbeute der Seitenware."
-        : priority === "wood-mizer"
-        ? "Vorrang für Hauptprodukte. Jede Schnittreihe enthält ein Brett oder gleichartige Kanthölzer für einheitliche Längsschnitte."
         : "Der Schnittplan enthält mindestens ein Hauptprodukt.";
 }
 
@@ -867,6 +865,10 @@ for (const id of fieldIds)
     {
         element(id).value = restored.fields[id];
     }
+}
+if (!element("priority").value)
+{
+    element("priority").selectedIndex = 0;
 }
 if (!element("cut-view").value)
 {

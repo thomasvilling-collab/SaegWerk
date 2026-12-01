@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#173f34">
-<meta name="saegwerk-release" content="8">
+<meta name="saegwerk-release" content="9">
 <title>SägWerk – Schnittplanung</title>
-<link rel="stylesheet" href="style.css?v=8">
-<link rel="manifest" href="manifest.webmanifest?v=8">
-<link rel="icon" href="icon-192.png?v=8">
-<link rel="apple-touch-icon" href="icon-180.png?v=8">
-<script src="solver.js?v=8" defer></script>
-<script src="app.js?v=8" defer></script>
+<link rel="stylesheet" href="style.css?v=9">
+<link rel="manifest" href="manifest.webmanifest?v=9">
+<link rel="icon" href="icon-192.png?v=9">
+<link rel="apple-touch-icon" href="icon-180.png?v=9">
+<script src="solver.js?v=9" defer></script>
+<script src="app.js?v=9" defer></script>
 </head>
 <body>
 <header><div class="header"><span class="mark" aria-hidden="true">SW</span><strong>SägWerk</strong></div></header>
@@ -109,7 +109,7 @@
 </section>
 <section class="card controls">
 <label>Optimierungsziel
-<select id="priority" aria-describedby="priority-hint"><option value="block">Wood-Mizer: vierseitiger Einschnitt</option><option value="wood-mizer">Wood-Mizer-Schnitt</option><option value="main">Möglichst viele Hauptprodukte</option><option value="volume">Möglichst viel Schnittholz</option></select>
+<select id="priority" aria-describedby="priority-hint"><option value="block">Wood-Mizer: vierseitiger Einschnitt</option><option value="main">Möglichst viele Hauptprodukte</option><option value="volume">Möglichst viel Schnittholz</option></select>
 </label>
 <p class="hint" id="priority-hint"></p>
 <button type="submit">Schnittplan berechnen</button>
@@ -144,7 +144,7 @@
 <details><summary>Grundlage der Berechnung</summary><p>Gerader Stamm, runder Zopf, rechteckige Schnitte ohne Waldkante. SägWerk optimiert waagerechte Schnittreihen im Millimeterraster. Alle Stücke laufen über die volle Stammlänge. Die Volumenausbeute vergleicht das frische Schnittholz mit dem aus dem Mitteldurchmesser geschätzten Stammvolumen. Die Grafik und Schnittpositionen zeigen die Maße beim Einschnitt.</p></details>
 </section>
 <footer class="app-version">
-<span id="app-version">Version 8</span>
+<span id="app-version">Version 9</span>
 <button class="secondary" type="button" id="check-update" hidden>Update anfordern</button>
 <span id="update-status" role="status"></span>
 </footer>
