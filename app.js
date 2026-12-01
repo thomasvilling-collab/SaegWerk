@@ -1,4 +1,4 @@
-// saegwerk-release: 12
+// saegwerk-release: 13
 "use strict";
 
 const element = (id) => document.getElementById(id);

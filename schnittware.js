@@ -1,4 +1,4 @@
-// saegwerk-release: 12
+// saegwerk-release: 13
 "use strict";
 
 const actualCutDraft = (() => {
@@ -186,6 +186,18 @@ const actualCutDraft = (() => {
             status.textContent = draft.status;
             get("cut-lan-address").value = draft.lanAddress;
             report = draft.report;
+            if (report)
+            {
+                try
+                {
+                    changedTopDiameters(report.stemIds);
+                }
+                catch (error)
+                {
+                    report = null;
+                    status.textContent = error.message;
+                }
+            }
             get("cut-transfer").hidden = !report;
         }
     };
