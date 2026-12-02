@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#173f34">
-<meta name="saegwerk-release" content="13">
+<meta name="saegwerk-release" content="14">
 <title>SägWerk – Schnittplanung</title>
-<link rel="stylesheet" href="style.css?v=13">
-<link rel="manifest" href="manifest.webmanifest?v=13">
-<link rel="icon" href="icon-192.png?v=13">
-<link rel="apple-touch-icon" href="icon-180.png?v=13">
-<script src="solver.js?v=13" defer></script>
-<script src="schnittware.js?v=13" defer></script>
-<script src="app.js?v=13" defer></script>
+<link rel="stylesheet" href="style.css?v=14">
+<link rel="manifest" href="manifest.webmanifest?v=14">
+<link rel="icon" href="icon-192.png?v=14">
+<link rel="apple-touch-icon" href="icon-180.png?v=14">
+<script src="solver.js?v=14" defer></script>
+<script src="schnittware.js?v=14" defer></script>
+<script src="app.js?v=14" defer></script>
 </head>
 <body>
 <header><div class="header"><span class="mark" aria-hidden="true">SW</span><strong>SägWerk</strong></div></header>
@@ -155,14 +155,18 @@
 <button type="submit">Schnittware bestätigen</button>
 </form>
 <section id="cut-transfer" hidden>
-<button type="button" class="secondary" id="cut-download">Ergebnis als JSON sichern</button>
-<label>WLAN-Adresse aus BelegWerk <input id="cut-lan-address" type="url" autocomplete="off" placeholder="http://192.168.…"></label>
+<p class="hint" id="cut-lan-target"></p>
 <button type="button" id="cut-send">Ergebnis per WLAN senden</button>
+<button type="button" class="secondary" id="cut-download">Ergebnis als JSON sichern</button>
+<details id="cut-lan-options">
+<summary>WLAN-Adresse eingeben oder ändern</summary>
+<label>WLAN-Adresse aus BelegWerk <input id="cut-lan-address" type="url" autocomplete="off" placeholder="http://192.168.…"></label>
+</details>
 </section>
 <p id="cut-status" role="status"></p>
 </section>
 <footer class="app-version">
-<span id="app-version">Version 13</span>
+<span id="app-version">Version 14</span>
 <button class="secondary" type="button" id="check-update" hidden>Update anfordern</button>
 <span id="update-status" role="status"></span>
 </footer>

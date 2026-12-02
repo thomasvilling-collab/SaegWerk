@@ -1,4 +1,4 @@
-// saegwerk-release: 13
+// saegwerk-release: 14
 "use strict";
 
 const actualCutDraft = (() => {
@@ -7,12 +7,55 @@ const actualCutDraft = (() => {
     const rows = get("actual-cut-rows");
     const stems = get("cut-stems");
     const status = get("cut-status");
+    const lanAddress = get("cut-lan-address");
+    const lanOptions = get("cut-lan-options");
     const fields = ["pieces", "thicknessMm", "widthMm", "lengthMm"];
     let batch;
     let report;
 
     const readRows = () => Array.from(rows.children, row =>
         Object.fromEntries(fields.map(field => [field, Number(row.querySelector(`[name="${field}"]`).value)])));
+
+    function parseLanReturnUrl(value)
+    {
+        if (typeof value !== "string" || !value.trim())
+        {
+            return null;
+        }
+        let address;
+        try
+        {
+            address = new URL(value.trim());
+        }
+        catch
+        {
+            return null;
+        }
+        const octets = address.hostname.split(".").map(Number);
+        const privateAddress = octets.length === 4 && (octets[0] === 10 ||
+            (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) ||
+            (octets[0] === 192 && octets[1] === 168));
+        if (address.protocol !== "http:" || !privateAddress || address.username || address.password ||
+            !address.port || address.port === "0" || address.hash ||
+            !["/schnittcharge", "/schnittware"].includes(address.pathname) ||
+            Array.from(address.searchParams).length !== 1 || !/^[0-9a-f]{16}$/.test(address.searchParams.get("code") || ""))
+        {
+            return null;
+        }
+        address.pathname = "/schnittware";
+        return address;
+    }
+
+    function updateLanTarget()
+    {
+        const address = parseLanReturnUrl(lanAddress.value);
+        get("cut-lan-target").textContent = address
+            ? "WLAN-Ziel für diese Schnittmeldung: " + address.host
+            : "Für die WLAN-Rückmeldung wird die Adresse des geöffneten BelegWerk-Dialogs benötigt.";
+    }
+
+    lanAddress.addEventListener("input", updateLanTarget);
+
     function changed()
     {
         report = null;
@@ -41,6 +84,10 @@ const actualCutDraft = (() => {
     document.addEventListener("saegwerk:charge-loaded", ({detail}) =>
     {
         batch = typeof detail.id === "string" && detail.id.trim() ? detail : null;
+        const returnUrl = parseLanReturnUrl(batch?.lanReturnUrl);
+        lanAddress.value = returnUrl?.href ?? "";
+        lanOptions.open = !returnUrl;
+        updateLanTarget();
         get("actual-cut-section").hidden = !batch;
         stems.replaceChildren(stems.querySelector("legend"));
         rows.replaceChildren();
@@ -119,28 +166,44 @@ const actualCutDraft = (() => {
         try
         {
             if (!report)
+            {
                 return;
-            const address = new URL(get("cut-lan-address").value.trim());
-            const octets = address.hostname.split(".").map(Number);
-            const privateAddress = octets.length === 4 && (octets[0] === 10 ||
-                (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) ||
-                (octets[0] === 192 && octets[1] === 168));
-            if (address.protocol !== "http:" || !privateAddress || address.username || address.password ||
-                !["/schnittcharge", "/schnittware"].includes(address.pathname) || !address.searchParams.get("code"))
+            }
+            const address = parseLanReturnUrl(lanAddress.value);
+            if (!address)
+            {
+                lanOptions.open = true;
+                lanAddress.focus();
                 throw new Error("Bitte die WLAN-Adresse aus dem BelegWerk-Dialog eintragen.");
-            address.pathname = "/schnittware";
-            const post = document.createElement("form");
-            post.method = "POST";
-            post.action = address.href;
-            post.target = "_blank";
-            const payload = document.createElement("input");
-            payload.type = "hidden";
-            payload.name = "payload";
-            payload.value = JSON.stringify(report);
-            post.append(payload);
-            document.body.append(post);
-            post.submit();
-            post.remove();
+            }
+            const reportJson = JSON.stringify(report);
+            if (parseLanReturnUrl(batch.lanReturnUrl))
+            {
+                address.hash = new URLSearchParams({meldung: reportJson}).toString();
+                const link = document.createElement("a");
+                link.href = address.href;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                document.body.append(link);
+                link.click();
+                link.remove();
+            }
+            else
+            {
+                const post = document.createElement("form");
+                post.method = "POST";
+                post.action = address.href;
+                post.target = "_blank";
+                post.rel = "noopener noreferrer";
+                const payload = document.createElement("input");
+                payload.type = "hidden";
+                payload.name = "payload";
+                payload.value = reportJson;
+                post.append(payload);
+                document.body.append(post);
+                post.submit();
+                post.remove();
+            }
             status.textContent = "Das Empfangsfenster zeigt, ob BelegWerk die Schnittware gespeichert hat.";
         }
         catch (error)
@@ -161,7 +224,7 @@ const actualCutDraft = (() => {
                 selected: Array.from(stems.querySelectorAll("input:checked"), input => input.value),
                 rows: Array.from(rows.children, row => Object.fromEntries(
                     fields.map(field => [field, row.querySelector(`[name="${field}"]`).value]))),
-                lanAddress: get("cut-lan-address").value,
+                lanAddress: lanAddress.value,
                 status: status.textContent,
                 report
             };
@@ -184,7 +247,9 @@ const actualCutDraft = (() => {
                 input.checked = selected.has(input.value);
             }
             status.textContent = draft.status;
-            get("cut-lan-address").value = draft.lanAddress;
+            lanAddress.value = draft.lanAddress ?? lanAddress.value;
+            lanOptions.open = !parseLanReturnUrl(lanAddress.value);
+            updateLanTarget();
             report = draft.report;
             if (report)
             {
