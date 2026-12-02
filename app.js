@@ -1,4 +1,4 @@
-// saegwerk-release: 14
+// saegwerk-release: 15
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -1063,44 +1063,91 @@ function initUpdates()
     const registration = browserWorker.register("./service-worker.js", {updateViaCache: "none"});
     registration.catch(console.error);
     const button = element("check-update");
+    const installButton = element("apply-update");
     const status = element("update-status");
     const current = Number(document.querySelector('meta[name="saegwerk-release"]').content);
+    const currentVersion = element("app-version").textContent;
     button.hidden = false;
-    button.addEventListener("click", async () =>
+
+    registration.then((reg) =>
+    {
+        async function showAvailableUpdate()
+        {
+            const worker = reg.waiting || reg.active;
+            const release = worker && await workerMessage(worker, {type: "SÄGWERK_VERSION"}).catch(() => 0);
+            if (worker === (reg.waiting || reg.active))
+            {
+                installButton.hidden = !Number.isSafeInteger(release) || release <= current;
+            }
+        }
+
+        function watchInstallation()
+        {
+            if (reg.installing)
+            {
+                installed(reg.installing).then(showAvailableUpdate).catch(() => {});
+            }
+        }
+
+        function checkForUpdate()
+        {
+            if (document.visibilityState === "visible" && navigator.onLine)
+            {
+                reg.update().catch(() => {});
+            }
+        }
+
+        reg.addEventListener("updatefound", watchInstallation);
+        browserWorker.addEventListener("controllerchange", showAvailableUpdate);
+        document.addEventListener("visibilitychange", checkForUpdate);
+        window.addEventListener("online", checkForUpdate);
+        watchInstallation();
+        showAvailableUpdate();
+        checkForUpdate();
+    }).catch(() => {});
+
+    async function applyAvailableUpdate(event)
     {
         button.disabled = true;
-        status.textContent = "Suche nach einer neuen Version …";
+        installButton.disabled = true;
+        const checkServer = event.currentTarget === button;
+        status.textContent = checkServer ? "Suche nach einer neuen Version …" : "Update wird übernommen …";
         try
         {
             const reg = await registration;
-            const address = new URL("index.html", reg.scope);
-            address.searchParams.set("update-check", Date.now());
-            const response = await fetch(address, {cache: "no-store"});
-            if (!response.ok)
+            let latest;
+            if (checkServer)
             {
-                throw new Error("Der veröffentlichte Stand ist gerade nicht erreichbar.");
-            }
-            const html = new DOMParser().parseFromString(await response.text(), "text/html");
-            const latest = Number(html.querySelector('meta[name="saegwerk-release"]')?.content);
-            if (!Number.isSafeInteger(latest) || latest < current)
-            {
-                throw new Error("Der Server liefert einen älteren Stand. Die aktuelle Version bleibt geöffnet.");
-            }
-            if (latest === current)
-            {
-                status.textContent = "Version " + current + " ist aktuell.";
-                return;
-            }
-            if (!reg.installing)
-            {
-                await reg.update();
-            }
-            if (reg.installing)
-            {
-                await installed(reg.installing);
+                const address = new URL("index.html", reg.scope);
+                address.searchParams.set("update-check", Date.now());
+                const response = await fetch(address, {cache: "no-store"});
+                if (!response.ok)
+                {
+                    throw new Error("Der veröffentlichte Stand ist gerade nicht erreichbar.");
+                }
+                const html = new DOMParser().parseFromString(await response.text(), "text/html");
+                latest = Number(html.querySelector('meta[name="saegwerk-release"]')?.content);
+                if (!Number.isSafeInteger(latest) || latest < current)
+                {
+                    throw new Error("Der Server liefert einen älteren Stand. Die aktuelle Version bleibt geöffnet.");
+                }
+                if (latest === current)
+                {
+                    status.textContent = "Version " + currentVersion + " ist aktuell.";
+                    return;
+                }
+                if (!reg.installing)
+                {
+                    await reg.update();
+                }
+                if (reg.installing)
+                {
+                    await installed(reg.installing);
+                }
             }
             const candidate = reg.waiting || reg.active;
-            if (!candidate || await workerMessage(candidate, {type: "SÄGWERK_VERSION"}) !== latest)
+            const release = candidate && await workerMessage(candidate, {type: "SÄGWERK_VERSION"});
+            if (!Number.isSafeInteger(release) || release <= current || (checkServer && release !== latest))
             {
                 throw new Error("Die neue Version ist noch nicht vollständig verfügbar. Bitte später erneut versuchen.");
             }
@@ -1115,14 +1162,14 @@ function initUpdates()
                     throw new Error("Die geladene Charge passt nicht in den Zwischenspeicher. Bitte speichere deine Maße vor einem Neustart.");
                 }
             }
-            status.textContent = "Version " + latest + " wird geöffnet …";
+            status.textContent = "Die neue Version wird geöffnet …";
             applyUpdate = true;
             if (candidate === browserWorker.controller)
             {
                 location.reload();
                 return;
             }
-            candidate.postMessage({type: "SÄGWERK_ACTIVATE", release: latest});
+            candidate.postMessage({type: "SÄGWERK_ACTIVATE", release});
             await new Promise((resolve) => setTimeout(resolve, 5000));
             applyUpdate = false;
             status.textContent = "Die neue Version ist geladen. Öffne SägWerk erneut, um sie zu starten.";
@@ -1134,8 +1181,12 @@ function initUpdates()
         finally
         {
             button.disabled = false;
+            installButton.disabled = false;
         }
-    });
+    }
+
+    button.addEventListener("click", applyAvailableUpdate);
+    installButton.addEventListener("click", applyAvailableUpdate);
 }
 readUpdateDraft();
 initUpdates();
