@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#173f34">
-<meta name="saegwerk-release" content="15">
+<meta name="saegwerk-release" content="17">
 <title>SägWerk – Schnittplanung</title>
-<link rel="stylesheet" href="style.css?v=15">
-<link rel="manifest" href="manifest.webmanifest?v=15">
-<link rel="icon" href="icon-192.png?v=15">
-<link rel="apple-touch-icon" href="icon-180.png?v=15">
-<script src="solver.js?v=15" defer></script>
-<script src="schnittware.js?v=15" defer></script>
-<script src="app.js?v=15" defer></script>
+<link rel="stylesheet" href="style.css?v=17">
+<link rel="manifest" href="manifest.webmanifest?v=17">
+<link rel="icon" href="icon-192.png?v=17">
+<link rel="apple-touch-icon" href="icon-180.png?v=17">
+<script src="solver.js?v=17" defer></script>
+<script src="schnittware.js?v=17" defer></script>
+<script src="app.js?v=17" defer></script>
 </head>
 <body>
 <header><div class="header"><span class="mark" aria-hidden="true">SW</span><strong>SägWerk</strong></div></header>
@@ -70,6 +70,9 @@
 <tbody id="charge-measurements"></tbody>
 </table></div>
 </details>
+<label>Schnittverfahren
+<select id="charge-method"><option value="wood-mizer">Wood-Mizer – Block und Seitenbretter</option><option value="rows">Waagerechte Schnittreihen</option></select>
+</label>
 <label>Anzahl Kantholzmaße
 <select id="charge-kinds"><option value="1">Ein Maß</option><option value="2">Zwei Maße</option><option value="3">Drei Maße</option></select>
 </label>
@@ -79,6 +82,7 @@
 <label>Breite (mm)<input id="charge-width-1" inputmode="numeric" value="60"></label>
 <label>Stärke (mm)<input id="charge-height-1" inputmode="numeric" value="80"></label>
 <label>Sollmenge (Stück)<input id="charge-target-1" inputmode="numeric" value="10"></label>
+<label>Vorrang<select id="charge-priority-1"><option value="0">Kein Vorrang</option><option value="1">1 – zuerst</option><option value="2">2 – danach</option><option value="3">3 – zuletzt</option></select></label>
 </div>
 </fieldset>
 <fieldset class="side charge-product" id="charge-product-2" hidden>
@@ -87,6 +91,7 @@
 <label>Breite (mm)<input id="charge-width-2" inputmode="numeric" value="60"></label>
 <label>Stärke (mm)<input id="charge-height-2" inputmode="numeric" value="60"></label>
 <label>Sollmenge (Stück)<input id="charge-target-2" inputmode="numeric" value="0"></label>
+<label>Vorrang<select id="charge-priority-2"><option value="0">Kein Vorrang</option><option value="1">1 – zuerst</option><option value="2">2 – danach</option><option value="3">3 – zuletzt</option></select></label>
 </div>
 </fieldset>
 <fieldset class="side charge-product" id="charge-product-3" hidden>
@@ -95,9 +100,10 @@
 <label>Breite (mm)<input id="charge-width-3" inputmode="numeric" value="80"></label>
 <label>Stärke (mm)<input id="charge-height-3" inputmode="numeric" value="100"></label>
 <label>Sollmenge (Stück)<input id="charge-target-3" inputmode="numeric" value="0"></label>
+<label>Vorrang<select id="charge-priority-3"><option value="0">Kein Vorrang</option><option value="1">1 – zuerst</option><option value="2">2 – danach</option><option value="3">3 – zuletzt</option></select></label>
 </div>
 </fieldset>
-<p class="hint">Die Planung für die Bandsäge verwendet waagerechte Schnittreihen. Für die Bretter zählen die Nebenprodukte vom Typ „Brett mit variabler Breite“.</p>
+<p class="hint">Wood-Mizer plant je Stamm einen Block für ein Kantholzmaß mit Seitenbrettern oder parallele Schnitte für reine Bretterstämme. Bei knappen Stämmen erhält Vorrang 1 zuerst seine Sollmenge. Gleiche Ränge zählen gemeinsam.</p>
 <button type="button" id="optimize-charge">Schnittcharge optimieren</button>
 <p class="hint" id="charge-plan-status" role="status"></p>
 <div id="charge-output" hidden>
@@ -166,7 +172,7 @@
 <p id="cut-status" role="status"></p>
 </section>
 <footer class="app-version">
-<small>SägWerk <span id="app-version">1.0.15</span></small>
+<small>SägWerk <span id="app-version">1.1.1</span></small>
 <button class="secondary" type="button" id="check-update" hidden>Update anfordern</button>
 <button id="apply-update" type="button" hidden>Neue Version installieren</button>
 <span id="update-status" role="status"></span>

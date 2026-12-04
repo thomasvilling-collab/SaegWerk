@@ -1,4 +1,4 @@
-// saegwerk-release: 15
+// saegwerk-release: 17
 "use strict";
 
 const actualCutDraft = (() => {
@@ -54,7 +54,11 @@ const actualCutDraft = (() => {
             : "Für die WLAN-Rückmeldung wird die Adresse des geöffneten BelegWerk-Dialogs benötigt.";
     }
 
-    lanAddress.addEventListener("input", updateLanTarget);
+    lanAddress.addEventListener("input", () =>
+    {
+        updateLanTarget();
+        saveCutDraft();
+    });
 
     function changed()
     {
@@ -63,6 +67,7 @@ const actualCutDraft = (() => {
         const volume = readRows().reduce((total, row) =>
             total + row.pieces * row.thicknessMm * row.widthMm * row.lengthMm / 1e9, 0);
         get("actual-cut-volume").textContent = `Ist-Volumen: ${volume.toLocaleString("de-DE", {maximumFractionDigits: 4})} m³`;
+        saveCutDraft();
     }
     function addRow(values)
     {
@@ -151,6 +156,7 @@ const actualCutDraft = (() => {
         }
         get("cut-transfer").hidden = false;
         status.textContent = "Ist-Ergebnis bestätigt. Du kannst es sichern oder an BelegWerk senden.";
+        saveCutDraft();
     };
     get("cut-download").onclick = () => {
         if (!report)
@@ -264,6 +270,7 @@ const actualCutDraft = (() => {
                 }
             }
             get("cut-transfer").hidden = !report;
+            saveCutDraft();
         }
     };
 })();

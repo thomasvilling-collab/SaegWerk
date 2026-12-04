@@ -1,4 +1,4 @@
-// saegwerk-release: 15
+// saegwerk-release: 17
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -140,12 +140,64 @@ element("load-charge").addEventListener("click", () =>
 {
     chargeFile.click();
 });
-function activateCharge(loaded, measurements = [])
+const lastChargeKey = "saegwerk.last-charge.v1";
+let loadingCutDraft = false;
+let storedCutDraft;
+
+function saveCutDraft()
 {
+    if (!charge?.id || loadingCutDraft)
+    {
+        return;
+    }
+    const key = "saegwerk.actual-cut.v1." + charge.id;
+    try
+    {
+        if (localStorage.getItem(key) !== storedCutDraft)
+        {
+            throw new Error("Ein anderes Fenster hat diese Charge geändert.");
+        }
+        const serialized = JSON.stringify({charge, measurements: chargeMeasurements, actualCut: actualCutDraft.read()});
+        localStorage.setItem(key, serialized);
+        storedCutDraft = serialized;
+        localStorage.setItem(lastChargeKey, charge.id);
+    }
+    catch (error)
+    {
+        element("cut-status").textContent = "Entwurf nicht gespeichert. " + error.message;
+    }
+}
+
+function activateCharge(loaded, measurements)
+{
+    loadingCutDraft = true;
     restoreManualStem();
     charge = loaded;
     document.dispatchEvent(new CustomEvent("saegwerk:charge-loaded", {detail: charge}));
-    loadChargeMeasurements(measurements);
+    storedCutDraft = null;
+    let previous;
+    try
+    {
+        storedCutDraft = localStorage.getItem("saegwerk.actual-cut.v1." + loaded.id);
+        previous = JSON.parse(storedCutDraft);
+    }
+    catch (error)
+    {
+        element("cut-status").textContent = "Gespeicherter Entwurf konnte nicht gelesen werden.";
+    }
+    const priorIndices = new Map(previous?.charge?.stems?.map((stem, index) => [stem.id, index]));
+    const retainedMeasurements = loaded.stems.map(stem =>
+    {
+        const index = priorIndices.get(stem.id);
+        const prior = previous?.charge?.stems[index];
+        if (!prior || prior.topDiameterCm !== stem.topDiameterCm ||
+            prior.diameterUnderBarkCm !== stem.diameterUnderBarkCm || prior.lengthM !== stem.lengthM)
+        {
+            return undefined;
+        }
+        return previous.measurements?.[index];
+    });
+    loadChargeMeasurements(measurements ?? retainedMeasurements);
     chargeStems.replaceChildren(new Option("Manuelle Eingabe", ""));
     for (const [index, stem] of charge.stems.entries())
     {
@@ -162,6 +214,18 @@ function activateCharge(loaded, measurements = [])
     chargeStatus.textContent = name + charge.stems.length +
         (charge.stems.length === 1 ? " Stamm geladen." : " Stämme geladen.");
     chargeStatus.classList.remove("error");
+    if (previous?.actualCut)
+    {
+        const draft = previous.actualCut;
+        draft.lanAddress = loaded.lanReturnUrl || draft.lanAddress;
+        if (JSON.stringify(previous.charge.stems) !== JSON.stringify(loaded.stems))
+        {
+            draft.report = null;
+        }
+        actualCutDraft.restore(draft);
+    }
+    loadingCutDraft = false;
+    saveCutDraft();
     invalidate();
 }
 chargeFile.addEventListener("change", async () =>
@@ -288,6 +352,7 @@ function loadChargeMeasurements(restored = [])
             input.addEventListener("input", () =>
             {
                 measurements[id] = input.value;
+                saveCutDraft();
                 if (id === "diameter")
                 {
                     document.dispatchEvent(new Event("saegwerk:top-diameter-changed"));
@@ -308,7 +373,7 @@ function loadChargeMeasurements(restored = [])
     invalidateCharge();
 }
 
-function showChargePlan(data, requested, options)
+function showChargePlan(data, requested, options, woodMizer, priorities)
 {
     const status = element("charge-plan-status");
     const dimensions = options[0].finishedProducts.slice(0, requested.length)
@@ -321,7 +386,8 @@ function showChargePlan(data, requested, options)
         const actual = data.mainCounts[index];
         const item = document.createElement("li");
         item.textContent = dimensions[index] + " · " + number(actual) + " von " + number(target) +
-            " Stück" + (target > actual ? " · Fehlmenge " + number(target - actual) : "");
+            " Stück" + (priorities[index] ? " · Vorrang " + priorities[index] : "") +
+            (target > actual ? " · Fehlmenge " + number(target - actual) : "");
         counts.append(item);
     }
 
@@ -332,7 +398,8 @@ function showChargePlan(data, requested, options)
         const row = body.insertRow();
         const assignments = plan.mainCounts.flatMap((count, index) =>
             count ? [number(count) + " × " + dimensions[index]] : []);
-        const use = assignments.join("\n") || (plan.boardVolume ? "Nur Bretter" : "Kein Zuschnitt");
+        const use = assignments.join("\n") ||
+            (plan.boardVolume ? (woodMizer ? "Nur Bretter · parallele Schnitte" : "Nur Bretter") : "Kein Zuschnitt");
         for (const value of [stemName(charge.stems[index], index), use,
             number(plan.boardVolume, 4) + " m³"])
         {
@@ -366,6 +433,8 @@ async function optimizeCharge()
     try
     {
         const requested = [];
+        const priorities = [];
+        const woodMizer = element("charge-method").value === "wood-mizer";
         const extraProducts = [];
         const kinds = Number(element("charge-kinds").value);
         for (let index = 1; index <= kinds; index++)
@@ -376,6 +445,7 @@ async function optimizeCharge()
                 throw new Error("Kantholz " + index + ": Bitte eine ganze Sollmenge ab 0 eingeben.");
             }
             requested.push(Number(raw));
+            priorities.push(Number(element("charge-priority-" + index).value));
             if (index > 1)
             {
                 const width = measure(element("charge-width-" + index).value, "Breite für Kantholz " + index, 10, 1500);
@@ -395,7 +465,7 @@ async function optimizeCharge()
                 throw new Error(stemName(charge.stems[index], index) + " · " + error.message);
             }
         });
-        const plan = solveCharge(options, requested);
+        const plan = solveCharge(options, requested, {woodMizer, priorities});
         let next;
         let lastPause = performance.now();
         do
@@ -413,7 +483,7 @@ async function optimizeCharge()
             }
         }
         while (!next.done);
-        showChargePlan(next.value, requested, options);
+        showChargePlan(next.value, requested, options, woodMizer, priorities);
     }
     catch (error)
     {
@@ -856,6 +926,7 @@ form.addEventListener("input", (event) =>
         const index = Number(chargeStems.value);
         chargeMeasurements[index][id] = event.target.value;
         chargeFields[index][id].value = event.target.value;
+        saveCutDraft();
         if (id === "diameter")
         {
             document.dispatchEvent(new Event("saegwerk:top-diameter-changed"));
@@ -1187,6 +1258,20 @@ function initUpdates()
 
     button.addEventListener("click", applyAvailableUpdate);
     installButton.addEventListener("click", applyAvailableUpdate);
+}
+try
+{
+    const id = localStorage.getItem(lastChargeKey);
+    const previous = id && JSON.parse(localStorage.getItem("saegwerk.actual-cut.v1." + id));
+    if (previous?.charge)
+    {
+        activateCharge(previous.charge);
+    }
+}
+catch (error)
+{
+    loadingCutDraft = false;
+    chargeStatus.textContent = "Der letzte Chargenentwurf konnte nicht geladen werden.";
 }
 readUpdateDraft();
 initUpdates();

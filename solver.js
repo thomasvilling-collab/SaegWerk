@@ -1,4 +1,4 @@
-// saegwerk-release: 15
+// saegwerk-release: 17
 "use strict";
 
 function solveCuts({diameter, middle, length, kerf, reserve, products, priority})
@@ -405,8 +405,50 @@ function* chargeStem(options, caps, grid, selectedKey = null)
         yieldPercent: 100 * timberVolume / logVolume};
 }
 
-function* solveCharge(stems, requested)
+function* chargeBlockStem(options, caps, grid, selectedKey = null)
 {
+    const boardIndexes = options.products.flatMap((product, index) =>
+        index >= caps.length && product.flexible ? [index] : []);
+    const local = selectedKey === null ? yield* chargeStem(options, caps.map(() => 0), grid) : null;
+    if (selectedKey === 0)
+    {
+        return yield* chargeStem(options, caps, grid, 0);
+    }
+    for (const [index, cap] of caps.entries())
+    {
+        if (!cap)
+        {
+            continue;
+        }
+        const indexes = [index, ...boardIndexes];
+        const blockOptions = {...options, products: indexes.map((id) => options.products[id])};
+        const results = yield* blockSolutions(blockOptions, cap, selectedKey !== null);
+        if (selectedKey === null)
+        {
+            for (const best of results.values())
+            {
+                local.set(best.count * grid.bases[index], {area: best.sideArea});
+                yield;
+            }
+            continue;
+        }
+        const best = results.get(grid.counts(selectedKey)[index]);
+        const plan = renderBlockSolution(blockOptions, best);
+        for (const row of plan.rows)
+        {
+            for (const piece of row)
+            {
+                piece.index = indexes[piece.index];
+            }
+        }
+        return {...plan, mainCounts: grid.counts(selectedKey), boardVolume: best.sideArea * options.length / 1e6};
+    }
+    return local;
+}
+
+function* solveCharge(stems, requested, {woodMizer = false, priorities = []} = {})
+{
+    const planStem = woodMizer ? chargeBlockStem : chargeStem;
     const capacities = [];
     const totals = requested.map(() => 0);
     for (const options of stems)
@@ -430,7 +472,7 @@ function* solveCharge(stems, requested)
     let states = 1;
     for (const [index, options] of stems.entries())
     {
-        const local = yield* chargeStem(options, capacities[index], grid);
+        const local = yield* planStem(options, capacities[index], grid);
         const lengthMm = Math.round(options.length * 1000);
         const next = new Map();
         for (const [key, prior] of frontier)
@@ -460,14 +502,19 @@ function* solveCharge(stems, requested)
     }
 
     let bestKey = 0;
-    let bestCount = -1;
+    let bestScore;
     let best = null;
+    const priorityGroups = [...new Set(priorities)].filter((rank) => rank > 0).sort((a, b) => a - b);
     for (const [key, entry] of frontier)
     {
-        const delivered = grid.counts(key).reduce((sum, count) => sum + count, 0);
-        if (delivered > bestCount || (delivered === bestCount && entry.volume > best.volume))
+        const counts = grid.counts(key);
+        const score = priorityGroups.map((rank) => counts.reduce((sum, count, index) =>
+            sum + (priorities[index] === rank ? count : 0), 0));
+        score.push(counts.reduce((sum, count) => sum + count, 0), entry.volume);
+        const firstDifference = bestScore && score.findIndex((value, index) => value !== bestScore[index]);
+        if (!bestScore || (firstDifference >= 0 && score[firstDifference] > bestScore[firstDifference]))
         {
-            bestCount = delivered;
+            bestScore = score;
             bestKey = key;
             best = entry;
         }
@@ -483,12 +530,12 @@ function* solveCharge(stems, requested)
     for (const [index, options] of stems.entries())
     {
         const key = keys[index];
-        plans.push(yield* chargeStem(options, grid.counts(key), grid, key));
+        plans.push(yield* planStem(options, grid.counts(key), grid, key));
     }
     return {plans, mainCounts: grid.counts(bestKey), boardVolume: best.volume / 1e9};
 }
 
-function solveBlockCuts({diameter, middle, length, kerf, reserve, products})
+function* blockSolutions({diameter, kerf, reserve, products}, target, exact = false)
 {
     const usable = diameter - 2 * reserve;
     const radius = usable / 2;
@@ -504,21 +551,30 @@ function solveBlockCuts({diameter, middle, length, kerf, reserve, products})
         {
             const blockHeight = boardCount * (pieceHeight + kerf) - kerf;
             const maxWidth = 2 * Math.sqrt(Math.max(0, radius * radius - (blockHeight / 2) ** 2));
-            const piecesPerBoard = Math.floor((maxWidth + kerf + epsilon) / (pieceWidth + kerf));
-            const count = boardCount * piecesPerBoard;
-            if (!count || count < bestCount)
-                continue;
-            if (count > bestCount)
+            const maximum = Math.floor((maxWidth + kerf + epsilon) / (pieceWidth + kerf));
+            const columns = target === undefined ? maximum : Math.min(maximum, Math.floor(target / boardCount));
+            for (let piecesPerBoard = target === undefined ? maximum : 1; piecesPerBoard <= columns; piecesPerBoard++)
             {
-                bestCount = count;
-                cores = [];
+                const count = boardCount * piecesPerBoard;
+                if (!count || (exact && count !== target) || (target === undefined && count < bestCount))
+                {
+                    continue;
+                }
+                if (target === undefined && count > bestCount)
+                {
+                    bestCount = count;
+                    cores = [];
+                }
+                cores.push({pieceWidth, pieceHeight, boardCount, piecesPerBoard,
+                    blockWidth: piecesPerBoard * (pieceWidth + kerf) - kerf, blockHeight, count});
             }
-            cores.push({pieceWidth, pieceHeight, boardCount, piecesPerBoard,
-                blockWidth: piecesPerBoard * (pieceWidth + kerf) - kerf, blockHeight, count});
         }
     }
+    const results = new Map();
     if (!cores.length)
-        return null;
+    {
+        return results;
+    }
 
     const groups = new Map();
     products.slice(1).forEach((product, offset) =>
@@ -619,7 +675,6 @@ function solveBlockCuts({diameter, middle, length, kerf, reserve, products})
         return best;
     }
 
-    let best;
     for (const core of cores)
     {
         const x = core.blockWidth / 2;
@@ -633,10 +688,19 @@ function solveBlockCuts({diameter, middle, length, kerf, reserve, products})
         const sideArea = faces.reduce((sum, face) => sum + face.area, 0);
         const cuts = 4 + core.boardCount - 1 + core.piecesPerBoard - 1 +
             faces.reduce((sum, face) => sum + face.extraCuts, 0);
+        const best = results.get(core.count);
         if (!best || sideArea > best.sideArea || (sideArea === best.sideArea && cuts < best.cuts))
-            best = {...core, faces, sideArea, cuts};
+        {
+            results.set(core.count, {...core, faces, sideArea, cuts});
+        }
+        yield;
     }
+    return results;
+}
 
+function renderBlockSolution({diameter, middle, length, kerf, products}, best)
+{
+    const main = products[0];
     const rows = [];
     const cutSequence = [];
     const addFaceCut = (face, depth, operation, {quarterTurn = false, opening = false} = {}) =>
@@ -708,6 +772,18 @@ function solveBlockCuts({diameter, middle, length, kerf, reserve, products})
             pieceWidth: best.pieceWidth, pieceHeight: best.pieceHeight, boardCount: best.boardCount,
             piecesPerBoard: best.piecesPerBoard, blockWidth: best.blockWidth, blockHeight: best.blockHeight,
             sideCount: count - best.count, cutSequence}};
+}
+
+function solveBlockCuts(options)
+{
+    const solutions = blockSolutions(options);
+    let result = solutions.next();
+    while (!result.done)
+    {
+        result = solutions.next();
+    }
+    const best = result.value.values().next().value;
+    return best ? renderBlockSolution(options, best) : null;
 }
 
 if (typeof module !== "undefined")
