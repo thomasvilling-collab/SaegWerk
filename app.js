@@ -1,4 +1,4 @@
-// saegwerk-release: 17
+// saegwerk-release: 18
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -1273,5 +1273,32 @@ catch (error)
     loadingCutDraft = false;
     chargeStatus.textContent = "Der letzte Chargenentwurf konnte nicht geladen werden.";
 }
+function loadLanCharge()
+{
+    const fragment = new URLSearchParams(location.hash.slice(1)).get("schnittcharge");
+    if (fragment === null)
+        return;
+
+    history.replaceState(history.state, "", location.pathname + location.search);
+    try
+    {
+        if (!/^[A-Za-z0-9_-]{1,24000}$/.test(fragment))
+            throw new Error("Die WLAN-Übergabe ist ungültig. Lade die Charge als JSON herunter.");
+        const binary = atob(fragment.replaceAll("-", "+").replaceAll("_", "/"));
+        const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+        const loaded = parseCharge(new TextDecoder("utf-8", {fatal: true}).decode(bytes));
+        ++chargeRead;
+        activateCharge(loaded);
+        chargeStems.focus();
+    }
+    catch (error)
+    {
+        chargeStatus.textContent = error.message;
+        chargeStatus.classList.add("error");
+    }
+}
+
 readUpdateDraft();
+loadLanCharge();
+window.addEventListener("hashchange", loadLanCharge);
 initUpdates();

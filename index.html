@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#173f34">
-<meta name="saegwerk-release" content="17">
+<meta name="saegwerk-release" content="18">
 <title>SägWerk – Schnittplanung</title>
-<link rel="stylesheet" href="style.css?v=17">
-<link rel="manifest" href="manifest.webmanifest?v=17">
-<link rel="icon" href="icon-192.png?v=17">
-<link rel="apple-touch-icon" href="icon-180.png?v=17">
-<script src="solver.js?v=17" defer></script>
-<script src="schnittware.js?v=17" defer></script>
-<script src="app.js?v=17" defer></script>
+<link rel="stylesheet" href="style.css?v=18">
+<link rel="manifest" href="manifest.webmanifest?v=18">
+<link rel="icon" href="icon-192.png?v=18">
+<link rel="apple-touch-icon" href="icon-180.png?v=18">
+<script src="solver.js?v=18" defer></script>
+<script src="schnittware.js?v=18" defer></script>
+<script src="app.js?v=18" defer></script>
 </head>
 <body>
 <header><div class="header"><span class="mark" aria-hidden="true">SW</span><strong>SägWerk</strong></div></header>
@@ -24,7 +24,7 @@
 <div class="charge-import">
 <button class="secondary" id="load-charge" type="button">Schnittcharge laden</button>
 <input id="charge-file" type="file" accept=".json,application/json" hidden>
-<p class="hint" id="charge-status" role="status">JSON-Schnittcharge aus BelegWerk</p>
+<p class="hint" id="charge-status" role="status">Für WLAN den QR-Code im BelegWerk-Dialog mit der Handykamera scannen und „In SägWerk öffnen“ antippen.</p>
 <label id="charge-selection" hidden>Stamm aus der Schnittcharge
 <select id="charge-stem"></select>
 </label>
@@ -172,7 +172,7 @@
 <p id="cut-status" role="status"></p>
 </section>
 <footer class="app-version">
-<small>SägWerk <span id="app-version">1.1.1</span></small>
+<small>SägWerk <span id="app-version">1.2.0</span></small>
 <button class="secondary" type="button" id="check-update" hidden>Update anfordern</button>
 <button id="apply-update" type="button" hidden>Neue Version installieren</button>
 <span id="update-status" role="status"></span>
