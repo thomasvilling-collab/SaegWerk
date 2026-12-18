@@ -1,4 +1,4 @@
-// saegwerk-release: 18
+// saegwerk-release: 23
 "use strict";
 
 const actualCutDraft = (() => {
@@ -119,12 +119,12 @@ const actualCutDraft = (() => {
     });
     get("add-actual-cut").onclick = () => addRow();
     form.oninput = stems.onchange = changed;
-    document.addEventListener("saegwerk:top-diameter-changed", () =>
+    document.addEventListener("saegwerk:diameter-changed", ({detail: stemId}) =>
     {
-        if (report)
+        if (report?.stemIds.includes(stemId))
         {
+            status.textContent = "Stammdurchmesser geändert. Bitte bestätige die Schnittware erneut.";
             changed();
-            status.textContent = "Zopfdurchmesser geändert. Bitte bestätige die Schnittware erneut.";
         }
     });
     form.onsubmit = event => {

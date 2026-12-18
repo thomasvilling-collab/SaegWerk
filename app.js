@@ -1,4 +1,4 @@
-// saegwerk-release: 18
+// saegwerk-release: 23
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -118,6 +118,11 @@ function supportedMeasure(value, min, max, scale)
     return String(Math.round(value * scale) / scale).replace(".", ",");
 }
 
+function formatMiddleDiameter(value)
+{
+    return Number.isFinite(value) && value >= 2 && value <= 150 ? String(value).replace(".", ",") : "";
+}
+
 function restoreManualStem()
 {
     if (!manualStem)
@@ -168,8 +173,13 @@ function saveCutDraft()
     }
 }
 
-function activateCharge(loaded, measurements)
+function activateCharge(loaded, measurements, persist = true)
 {
+    const stemIds = new Set(loaded.stems.map(stem => stem.id));
+    if (stemIds.size !== loaded.stems.length)
+    {
+        throw new Error("Die Schnittcharge enthält doppelte Stamm-IDs. Bitte prüfe die Quelldatei.");
+    }
     loadingCutDraft = true;
     restoreManualStem();
     charge = loaded;
@@ -203,7 +213,7 @@ function activateCharge(loaded, measurements)
     {
         const length = supportedMeasure(stem.lengthM, 0.1, 30, 1000);
         const diameter = supportedMeasure(stem.topDiameterCm, 2, 150, 10);
-        const middle = supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10);
+        const middle = formatMiddleDiameter(stem.diameterUnderBarkCm);
         const details = [length && length + " m", diameter && "ZD " + diameter + " cm",
             middle && "MD " + middle + " cm"].filter(Boolean);
         chargeStems.add(new Option([stemName(stem, index), ...details].join(" · "), String(index)));
@@ -217,7 +227,10 @@ function activateCharge(loaded, measurements)
     if (previous?.actualCut)
     {
         const draft = previous.actualCut;
-        draft.lanAddress = loaded.lanReturnUrl || draft.lanAddress;
+        if (loaded.lanReturnUrl && loaded.lanReturnUrl !== previous.charge.lanReturnUrl)
+        {
+            draft.lanAddress = loaded.lanReturnUrl;
+        }
         if (JSON.stringify(previous.charge.stems) !== JSON.stringify(loaded.stems))
         {
             draft.report = null;
@@ -225,7 +238,10 @@ function activateCharge(loaded, measurements)
         actualCutDraft.restore(draft);
     }
     loadingCutDraft = false;
-    saveCutDraft();
+    if (persist)
+    {
+        saveCutDraft();
+    }
     invalidate();
 }
 chargeFile.addEventListener("change", async () =>
@@ -333,11 +349,19 @@ function loadChargeMeasurements(restored = [])
 {
     const body = element("charge-measurements");
     body.replaceChildren();
-    chargeMeasurements = charge.stems.map((stem, index) => ({
-        diameter: restored[index]?.diameter ?? supportedMeasure(stem.topDiameterCm, 2, 150, 10),
-        middle: restored[index]?.middle ?? supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10),
-        length: restored[index]?.length ?? supportedMeasure(stem.lengthM, 0.1, 30, 1000)
-    }));
+    chargeMeasurements = charge.stems.map((stem, index) =>
+    {
+        const saved = restored[index];
+        const sourceMiddle = formatMiddleDiameter(stem.diameterUnderBarkCm);
+        // Ältere Entwürfe ließen Mittendurchmesser mit mehr als einer Nachkommastelle leer.
+        const recoverMiddle = saved?.middle === "" && sourceMiddle &&
+            !supportedMeasure(stem.diameterUnderBarkCm, 2, 150, 10);
+        return {
+            diameter: saved?.diameter ?? supportedMeasure(stem.topDiameterCm, 2, 150, 10),
+            middle: recoverMiddle ? sourceMiddle : saved?.middle ?? sourceMiddle,
+            length: saved?.length ?? supportedMeasure(stem.lengthM, 0.1, 30, 1000)
+        };
+    });
     chargeFields = chargeMeasurements.map((measurements, index) =>
     {
         const row = body.insertRow();
@@ -352,11 +376,12 @@ function loadChargeMeasurements(restored = [])
             input.addEventListener("input", () =>
             {
                 measurements[id] = input.value;
-                saveCutDraft();
-                if (id === "diameter")
+                if (id === "diameter" || id === "middle")
                 {
-                    document.dispatchEvent(new Event("saegwerk:top-diameter-changed"));
+                    document.dispatchEvent(new CustomEvent("saegwerk:diameter-changed",
+                        {detail: charge.stems[index].id}));
                 }
+                saveCutDraft();
                 if (chargeStems.value === String(index))
                 {
                     element(id).value = input.value;
@@ -540,7 +565,12 @@ function settings(stemFields = null, extraProducts = null)
         Object.assign(fields, stemFields);
     }
     const diameter = measure(fields.diameter, "Der Zopfdurchmesser", 2, 150, 10);
-    const middle = measure(fields.middle, "Der Mitteldurchmesser", 2, 150, 10);
+    const middleCm = fields.middle.trim().replace(",", ".");
+    if (!/^\d+(?:\.\d+)?$/.test(middleCm) || !formatMiddleDiameter(Number(middleCm)))
+    {
+        throw new Error("Der Mitteldurchmesser muss zwischen 2 und 150 cm liegen.");
+    }
+    const middle = Number(middleCm) * 10;
     const length = measure(fields.length, "Die Stammlänge", 0.1, 30, 1000) / 1000;
     const kerf = measure(fields.kerf, "Die Schnittfuge", 0, 20);
     const reserve = measure(fields.reserve, "Die Randzugabe", 0, 100);
@@ -926,11 +956,12 @@ form.addEventListener("input", (event) =>
         const index = Number(chargeStems.value);
         chargeMeasurements[index][id] = event.target.value;
         chargeFields[index][id].value = event.target.value;
-        saveCutDraft();
-        if (id === "diameter")
+        if (id === "diameter" || id === "middle")
         {
-            document.dispatchEvent(new Event("saegwerk:top-diameter-changed"));
+            document.dispatchEvent(new CustomEvent("saegwerk:diameter-changed",
+                {detail: charge.stems[index].id}));
         }
+        saveCutDraft();
         updateStemHint();
     }
     invalidate();
@@ -1036,7 +1067,30 @@ function readUpdateDraft()
         element("charge-kinds").dispatchEvent(new Event("change"));
         if (draft.charge)
         {
-            activateCharge(draft.charge, draft.measurements);
+            let saved = null;
+            try
+            {
+                if (draft.charge.id)
+                {
+                    saved = localStorage.getItem("saegwerk.actual-cut.v1." + draft.charge.id);
+                }
+            }
+            catch (error)
+            {
+                chargeStatus.textContent = "Der neuere Chargenstand konnte nicht geprüft werden.";
+                return;
+            }
+            if (saved !== (draft.savedCutDraft ?? null))
+            {
+                const latest = JSON.parse(saved);
+                if (latest?.charge)
+                {
+                    activateCharge(latest.charge, undefined, false);
+                }
+                chargeStatus.textContent = "Die Charge wurde seit der Updatesicherung anderweitig geändert.";
+                return;
+            }
+            activateCharge(draft.charge, draft.measurements, false);
             chargeStems.value = draft.stem;
             chargeStems.dispatchEvent(new Event("change"));
             actualCutDraft.restore(draft.actualCut);
@@ -1057,7 +1111,8 @@ function saveUpdateDraft()
         charge,
         measurements: chargeMeasurements,
         stem: chargeStems.value,
-        actualCut: actualCutDraft.read()
+        actualCut: actualCutDraft.read(),
+        savedCutDraft: charge?.id ? storedCutDraft : null
     }));
 }
 
@@ -1265,7 +1320,7 @@ try
     const previous = id && JSON.parse(localStorage.getItem("saegwerk.actual-cut.v1." + id));
     if (previous?.charge)
     {
-        activateCharge(previous.charge);
+        activateCharge(previous.charge, undefined, false);
     }
 }
 catch (error)
