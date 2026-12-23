@@ -1,4 +1,4 @@
-// saegwerk-release: 24
+// saegwerk-release: 25
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -146,6 +146,103 @@ element("load-charge").addEventListener("click", () =>
     chargeFile.click();
 });
 const lastChargeKey = "saegwerk.last-charge.v1";
+const cutDraftPrefix = "saegwerk.actual-cut.v1.";
+const savedCharges = element("saved-charges");
+let unsavedCutDraft = false;
+
+function readStoredCharge(key)
+{
+    const raw = localStorage.getItem(key);
+    const draft = JSON.parse(raw);
+    const id = key.slice(cutDraftPrefix.length);
+    if (!id || draft?.charge?.id !== id || !Array.isArray(draft.charge.stems) ||
+        !draft.charge.stems.length || draft.charge.stems.some(stem => !stem?.id) ||
+        (draft.actualCut && (!Array.isArray(draft.actualCut.rows) || !Array.isArray(draft.actualCut.selected))))
+    {
+        throw new Error("Gespeicherte Charge ist nicht lesbar.");
+    }
+    return {raw, draft};
+}
+
+function refreshSavedCharges()
+{
+    const items = [];
+    let placeholder = "Keine Charge auf diesem Gerät gespeichert";
+    try
+    {
+        for (let i = 0; i < localStorage.length; i++)
+        {
+            const key = localStorage.key(i);
+            if (!key?.startsWith(cutDraftPrefix))
+            {
+                continue;
+            }
+            try
+            {
+                const {charge: batch} = readStoredCharge(key).draft;
+                items.push({id: batch.id, name: String(batch.name || batch.id), count: batch.stems.length});
+            }
+            catch
+            {
+                // One unreadable draft must not hide the other stored batches.
+                placeholder = "Ein gespeicherter Entwurf ist nicht lesbar";
+            }
+        }
+    }
+    catch
+    {
+        placeholder = "Gerätespeicher nicht verfügbar";
+    }
+    items.sort((a, b) => a.name.localeCompare(b.name, "de", {numeric: true}) || a.id.localeCompare(b.id));
+    const names = new Set();
+    const repeated = new Set();
+    for (const item of items)
+    {
+        if (names.has(item.name))
+        {
+            repeated.add(item.name);
+        }
+        names.add(item.name);
+    }
+    savedCharges.replaceChildren(new Option(items.length ? "Charge auswählen" : placeholder, ""));
+    for (const item of items)
+    {
+        const label = repeated.has(item.name) ? item.name + " (" + item.id + ")" : item.name;
+        savedCharges.add(new Option(label + " · " + item.count + (item.count === 1 ? " Stamm" : " Stämme"), item.id));
+    }
+    savedCharges.options[0].disabled = true;
+    savedCharges.value = items.some(item => item.id === charge?.id) ? charge.id : "";
+    savedCharges.disabled = !items.length;
+}
+
+savedCharges.addEventListener("change", () =>
+{
+    const id = savedCharges.value;
+    try
+    {
+        if (unsavedCutDraft && !saveCutDraft())
+        {
+            throw new Error("Wechsel abgebrochen: Der aktuelle Entwurf konnte nicht gespeichert werden.");
+        }
+        const {raw, draft} = readStoredCharge(cutDraftPrefix + id);
+        ++chargeRead;
+        activateCharge(draft.charge, draft.measurements, false, raw);
+        localStorage.setItem(lastChargeKey, id);
+    }
+    catch (error)
+    {
+        chargeStatus.textContent = error.message;
+        chargeStatus.classList.add("error");
+        refreshSavedCharges();
+    }
+});
+window.addEventListener("storage", event =>
+{
+    if (event.key === null || (event.key.startsWith(cutDraftPrefix) && (event.oldValue === null || event.newValue === null)))
+    {
+        refreshSavedCharges();
+    }
+});
 let loadingCutDraft = false;
 let storedCutDraft;
 
@@ -155,7 +252,7 @@ function saveCutDraft()
     {
         return;
     }
-    const key = "saegwerk.actual-cut.v1." + charge.id;
+    const key = cutDraftPrefix + charge.id;
     try
     {
         if (localStorage.getItem(key) !== storedCutDraft)
@@ -166,14 +263,18 @@ function saveCutDraft()
         localStorage.setItem(key, serialized);
         storedCutDraft = serialized;
         localStorage.setItem(lastChargeKey, charge.id);
+        unsavedCutDraft = false;
+        return true;
     }
     catch (error)
     {
+        unsavedCutDraft = true;
         element("cut-status").textContent = "Entwurf nicht gespeichert. " + error.message;
+        return false;
     }
 }
 
-function activateCharge(loaded, measurements, persist = true)
+function activateCharge(loaded, measurements, persist = true, savedSnapshot)
 {
     const stemIds = new Set(loaded.stems.map(stem => stem.id));
     if (stemIds.size !== loaded.stems.length)
@@ -181,6 +282,7 @@ function activateCharge(loaded, measurements, persist = true)
         throw new Error("Die Schnittcharge enthält doppelte Stamm-IDs. Bitte prüfe die Quelldatei.");
     }
     loadingCutDraft = true;
+    unsavedCutDraft = false;
     restoreManualStem();
     charge = loaded;
     document.dispatchEvent(new CustomEvent("saegwerk:charge-loaded", {detail: charge}));
@@ -188,7 +290,7 @@ function activateCharge(loaded, measurements, persist = true)
     let previous;
     try
     {
-        storedCutDraft = localStorage.getItem("saegwerk.actual-cut.v1." + loaded.id);
+        storedCutDraft = savedSnapshot ?? localStorage.getItem(cutDraftPrefix + loaded.id);
         previous = JSON.parse(storedCutDraft);
     }
     catch (error)
@@ -242,6 +344,7 @@ function activateCharge(loaded, measurements, persist = true)
     {
         saveCutDraft();
     }
+    refreshSavedCharges();
     invalidate();
 }
 chargeFile.addEventListener("change", async () =>
@@ -1072,7 +1175,7 @@ function readUpdateDraft()
             {
                 if (draft.charge.id)
                 {
-                    saved = localStorage.getItem("saegwerk.actual-cut.v1." + draft.charge.id);
+                    saved = localStorage.getItem(cutDraftPrefix + draft.charge.id);
                 }
             }
             catch (error)
@@ -1317,7 +1420,7 @@ function initUpdates()
 try
 {
     const id = localStorage.getItem(lastChargeKey);
-    const previous = id && JSON.parse(localStorage.getItem("saegwerk.actual-cut.v1." + id));
+    const previous = id && JSON.parse(localStorage.getItem(cutDraftPrefix + id));
     if (previous?.charge)
     {
         activateCharge(previous.charge, undefined, false);
@@ -1353,6 +1456,7 @@ function loadLanCharge()
     }
 }
 
+refreshSavedCharges();
 readUpdateDraft();
 loadLanCharge();
 window.addEventListener("hashchange", loadLanCharge);

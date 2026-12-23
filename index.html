@@ -4,18 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#173f34">
-<meta name="saegwerk-release" content="24">
+<meta name="saegwerk-release" content="25">
 <title>SägWerk – Schnittplanung</title>
-<link rel="stylesheet" href="style.css?v=24">
-<link rel="manifest" href="manifest.webmanifest?v=24">
-<link rel="icon" href="icon-192.png?v=24">
-<link rel="apple-touch-icon" href="icon-180.png?v=24">
-<script src="solver.js?v=24" defer></script>
-<script src="schnittware.js?v=24" defer></script>
-<script src="app.js?v=24" defer></script>
+<link rel="stylesheet" href="style.css?v=25">
+<link rel="manifest" href="manifest.webmanifest?v=25">
+<link rel="icon" href="icon-192.png?v=25">
+<link rel="apple-touch-icon" href="icon-180.png?v=25">
+<script src="solver.js?v=25" defer></script>
+<script src="schnittware.js?v=25" defer></script>
+<script src="app.js?v=25" defer></script>
 </head>
 <body>
-<header><div class="header"><span class="mark" aria-hidden="true">SW</span><strong>SägWerk</strong><a class="manual-link" href="docs/SaegWerk-Betriebsanleitung.pdf?v=24" target="_blank" rel="noopener">Betriebsanleitung (PDF)</a></div></header>
+<header><div class="header"><span class="mark" aria-hidden="true">SW</span><strong>SägWerk</strong><a class="manual-link" href="docs/SaegWerk-Betriebsanleitung.pdf?v=25" target="_blank" rel="noopener">Betriebsanleitung (PDF)</a></div></header>
 <main>
 <div class="intro"><h1>Schnitteinteilung</h1><p>Plane den Einschnitt eines Stammes aus deinen gewünschten Holzmaßen.</p></div>
 <form id="plan-form">
@@ -25,6 +25,9 @@
 <button class="secondary" id="load-charge" type="button">Schnittcharge laden</button>
 <input id="charge-file" type="file" accept=".json,application/json" hidden>
 <p class="hint" id="charge-status" role="status">Für WLAN den QR-Code im BelegWerk-Dialog mit der Handykamera scannen und „In SägWerk öffnen“ antippen.</p>
+<label>Gespeicherte Schnittchargen
+<select id="saved-charges" disabled><option value="">Keine Charge auf diesem Gerät gespeichert</option></select>
+</label>
 <label id="charge-selection" hidden>Stamm aus der Schnittcharge
 <select id="charge-stem"></select>
 </label>
@@ -172,7 +175,7 @@
 <p id="cut-status" role="status"></p>
 </section>
 <footer class="app-version">
-<small>SägWerk <span id="app-version">1.2.6</span></small>
+<small>SägWerk <span id="app-version">1.2.7</span></small>
 <button class="secondary" type="button" id="check-update" hidden>Update anfordern</button>
 <button id="apply-update" type="button" hidden>Neue Version installieren</button>
 <span id="update-status" role="status"></span>

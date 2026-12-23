@@ -1,6 +1,6 @@
 "use strict";
 
-const release = 24;
+const release = 25;
 const cacheName = "saegwerk-offline-v" + release;
 const assets = ["index.html", "style.css", "solver.js", "app.js", "schnittware.js", "manifest.webmanifest",
     "icon-180.png", "icon-192.png", "icon-512.png", "docs/SaegWerk-Betriebsanleitung.pdf"];
