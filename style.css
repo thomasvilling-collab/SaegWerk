@@ -1,4 +1,4 @@
-/* saegwerk-release: 23
+/* saegwerk-release: 24
 */
 :root {
     font: 16px/1.45 system-ui, "Segoe UI", sans-serif;
@@ -14,6 +14,7 @@
 body { margin: 0; }
 header { background: var(--green); color: #fff; }
 .header { max-width: 1120px; margin: auto; padding: 16px clamp(14px, 4vw, 32px); display: flex; align-items: center; gap: 14px; }
+.manual-link { margin-left: auto; padding: 10px 0; color: inherit; font-size: .9rem; text-underline-offset: .2em; }
 .header strong { font: 700 1.65rem Georgia, serif; }
 .mark { display: grid; place-items: center; width: 45px; height: 45px; border-radius: 13px; color: var(--green); background: #dfead7; font-weight: 800; }
 main { max-width: 1120px; margin: auto; padding: 26px clamp(12px, 4vw, 32px) 50px; display: grid; grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr); gap: 18px; align-items: start; }
