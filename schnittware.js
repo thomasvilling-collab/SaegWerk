@@ -1,4 +1,4 @@
-// saegwerk-release: 25
+// saegwerk-release: 26
 "use strict";
 
 const actualCutDraft = (() => {
@@ -88,7 +88,7 @@ const actualCutDraft = (() => {
     }
     document.addEventListener("saegwerk:charge-loaded", ({detail}) =>
     {
-        batch = typeof detail.id === "string" && detail.id.trim() ? detail : null;
+        batch = detail.format !== "ForstWerk-Planung" && typeof detail.id === "string" && detail.id.trim() ? detail : null;
         const returnUrl = parseLanReturnUrl(batch?.lanReturnUrl);
         lanAddress.value = returnUrl?.href ?? "";
         lanOptions.open = !returnUrl;

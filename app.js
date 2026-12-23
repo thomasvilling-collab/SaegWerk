@@ -1,4 +1,4 @@
-// saegwerk-release: 25
+// saegwerk-release: 26
 "use strict";
 
 const element = (id) => document.getElementById(id);
@@ -81,17 +81,20 @@ function invalidate()
     storeState();
 }
 
-function parseCharge(text)
+function readJson(text)
 {
-    let charge;
     try
     {
-        charge = JSON.parse(text);
+        return JSON.parse(text);
     }
     catch
     {
         throw new Error("Die Datei enthält kein gültiges JSON.");
     }
+}
+
+function validateCharge(charge)
+{
     if (charge?.format !== "BelegWerk-Schnittcharge" || charge.version !== 1 ||
         !Array.isArray(charge.stems) || charge.stems.length === 0 ||
         charge.stems.some((stem) => typeof stem?.id !== "string" || !stem.id.trim()))
@@ -99,6 +102,68 @@ function parseCharge(text)
         throw new Error("Erwartet wird eine BelegWerk-Schnittcharge mit mindestens einem Stamm.");
     }
     return charge;
+}
+
+async function selectForestList(data)
+{
+    if (![1, 2].includes(data.version) || !Array.isArray(data.lists) || !data.lists.length)
+    {
+        throw new Error("Keine unterstützte ForstWerk-Holzlistendatei (Version 1 oder 2).");
+    }
+    const ids = new Set();
+    for (const list of data.lists)
+    {
+        if (typeof list?.id !== "string" || !list.id.trim() || ids.has(list.id) ||
+            typeof list.name !== "string" || !list.name.trim() || !Array.isArray(list.entries))
+        {
+            throw new Error("Die Datei enthält eine ungültige oder doppelte Holzliste.");
+        }
+        ids.add(list.id);
+    }
+    const first = data.lists.findIndex(list => list.entries.length > 0);
+    if (first < 0)
+    {
+        throw new Error("Die Holzlisten enthalten keine Stämme.");
+    }
+    if (data.lists.length === 1)
+    {
+        return data.lists[0];
+    }
+    const dialog = element("forest-import");
+    const select = element("forest-list");
+    select.replaceChildren();
+    for (const [index, list] of data.lists.entries())
+    {
+        const polter = list.polterName || list.defaults?.polter;
+        const count = list.entries.length;
+        const label = list.name + (polter ? " · " + polter : "") + " · " +
+            count + (count === 1 ? " Stamm" : " Stämme");
+        const option = new Option(label, String(index));
+        option.disabled = !count;
+        select.add(option);
+    }
+    select.selectedIndex = first;
+    dialog.returnValue = "";
+    dialog.showModal();
+    await new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
+    return dialog.returnValue === "open" ? data.lists[Number(select.value)] : null;
+}
+
+function forestPlanningCharge(list)
+{
+    const stems = list.entries.map((entry, index) =>
+    {
+        if (typeof entry?.id !== "string" || !entry.id.trim())
+        {
+            throw new Error("Stamm " + (index + 1) + " hat keine gültige Kennung.");
+        }
+        const bark = entry.barkDeductionCm;
+        const middle = Number.isFinite(entry.diameter) && Number.isFinite(bark) &&
+            bark >= 0 && bark < entry.diameter ? Number((entry.diameter - bark).toFixed(10)) : null;
+        return {id: entry.id, number: entry.number, species: entry.species, lengthM: entry.length,
+            diameterUnderBarkCm: middle, topDiameterCm: entry.topDiameterCm};
+    });
+    return {format: "ForstWerk-Planung", id: "forstwerk:" + list.id, name: list.name, stems};
 }
 
 function stemName(stem, index)
@@ -325,6 +390,10 @@ function activateCharge(loaded, measurements, persist = true, savedSnapshot)
     const name = typeof charge.name === "string" && charge.name.trim() ? charge.name.trim() + " · " : "";
     chargeStatus.textContent = name + charge.stems.length +
         (charge.stems.length === 1 ? " Stamm geladen." : " Stämme geladen.");
+    if (charge.format === "ForstWerk-Planung")
+    {
+        chargeStatus.textContent += " Fehlende Maße ohne Rinde unter „Stammmaße prüfen und ergänzen“ eintragen. Für eine Schnittmeldung an BelegWerk dessen Schnittcharge laden.";
+    }
     chargeStatus.classList.remove("error");
     if (previous?.actualCut)
     {
@@ -362,12 +431,35 @@ chargeFile.addEventListener("change", async () =>
         {
             throw new Error("Die Schnittcharge darf bis zu 10 MB groß sein.");
         }
-        const loaded = parseCharge(await file.text());
+        const data = readJson(await file.text());
         if (request !== chargeRead)
         {
             return;
         }
+        let loaded;
+        if (data?.format === "ForstWerk-Holzlisten")
+        {
+            const list = await selectForestList(data);
+            if (!list || request !== chargeRead)
+            {
+                return;
+            }
+            loaded = forestPlanningCharge(list);
+        }
+        else
+        {
+            loaded = validateCharge(data);
+        }
+        if (unsavedCutDraft && !saveCutDraft())
+        {
+            throw new Error("Import abgebrochen: Der aktuelle Entwurf konnte nicht gespeichert werden.");
+        }
         activateCharge(loaded);
+        if (loaded.format === "ForstWerk-Planung")
+        {
+            chargeStems.value = "0";
+            chargeStems.dispatchEvent(new Event("change"));
+        }
         chargeStems.focus();
     }
     catch (error)
@@ -1444,7 +1536,7 @@ function loadLanCharge()
             throw new Error("Die WLAN-Übergabe ist ungültig. Lade die Charge als JSON herunter.");
         const binary = atob(fragment.replaceAll("-", "+").replaceAll("_", "/"));
         const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
-        const loaded = parseCharge(new TextDecoder("utf-8", {fatal: true}).decode(bytes));
+        const loaded = validateCharge(readJson(new TextDecoder("utf-8", {fatal: true}).decode(bytes)));
         ++chargeRead;
         activateCharge(loaded);
         chargeStems.focus();
